@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { LessonRules } from './LessonRules'
 import { PlayingCard } from './casino/PlayingCard'
 import { BRITISH_CHART } from '../lib/strategyCharts'
 
@@ -150,20 +151,7 @@ export function BritishPontoonSection() {
     <>
       <h2 className="lh-h2 font-display">British Pontoon</h2>
       <p className="lh-lead">The pub classic as online casinos deal it. The dealer’s cards stay hidden and win every tie, but pontoons and five-card tricks pay you double. Played well, the house edge is <b className="text-white">{BRITISH_CHART.houseEdgePct.toFixed(2)}%</b>.</p>
-      <div className="lh-card">
-        <div className="lh-kicker">The rules</div>
-        <div className="lh-rulelist">
-          {RULES.map(([k, v, more]) => (
-            <div key={k} className="lh-ruleitem">
-              <div className="lh-ruleitem-head">
-                <span className="lh-scene-lbl">{k}</span>
-                <span className="text-white font-bold text-[13px] text-right">{v}</span>
-              </div>
-              <div className="lh-dim text-[12px] leading-relaxed">{more}</div>
-            </div>
-          ))}
-        </div>
-      </div>
+      <LessonRules title="The rules" rules={RULES} />
       <Chart />
       <Trainer />
     </>

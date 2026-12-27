@@ -1275,3 +1275,367 @@ export const BRITISH_CHART = {
   }
  }
 }
+
+// Free Bet: codes as in CHARTS, by whose bet is on the hand.
+export const FREE_BET_CHARTS = {
+ "6-S17": {
+  "houseEdgePct": 0.702,
+  "real": {
+   "hard": {
+    "4": "HHHHHHHHHH",
+    "5": "HHHHHHHHHH",
+    "6": "HHHHHHHHHH",
+    "7": "HHHHHHHHHH",
+    "8": "HHHHHHHHHH",
+    "9": "DDDDDDDDDD",
+    "10": "DDDDDDDDDD",
+    "11": "DDDDDDDDDD",
+    "12": "HHHHHHHHHH",
+    "13": "HSSSSHHHHH",
+    "14": "HSSSSHHHHH",
+    "15": "SSSSSHHHHH",
+    "16": "SSSSSHHHHH",
+    "17": "SSSSSSSSSS",
+    "18": "SSSSSSSSSS",
+    "19": "SSSSSSSSSS",
+    "20": "SSSSSSSSSS"
+   },
+   "soft": {
+    "12": "HHHHHHHHHH",
+    "13": "HHHHHHHHHH",
+    "14": "HHHHHHHHHH",
+    "15": "HHHHHHHHHH",
+    "16": "HHHHHHHHHH",
+    "17": "HHHDDHHHHH",
+    "18": "SSSddSSHHH",
+    "19": "SSSSSSSSSS",
+    "20": "SSSSSSSSSS"
+   },
+   "pairs": {
+    "A": "PPPPPPPPPP",
+    "2": "PPPPPPPPPP",
+    "3": "PPPPPPPPPP",
+    "4": "PPPPPPPPPP",
+    "5": "DDDDDDDDDD",
+    "6": "PPPPPPPPPP",
+    "7": "PPPPPPPPPP",
+    "8": "PPPPPPPPPP",
+    "9": "PPPPPPPPPP",
+    "10": "SSSSSSSSSS"
+   }
+  },
+  "free": {
+   "hard": {
+    "4": "HHHHHHHHHH",
+    "5": "HHHHHHHHHH",
+    "6": "HHHHHHHHHH",
+    "7": "HHHHHHHHHH",
+    "8": "HHHHHHHHHH",
+    "9": "DDDDDDDDDD",
+    "10": "DDDDDDDDDD",
+    "11": "DDDDDDDDDD",
+    "12": "HHHSSHHHHH",
+    "13": "HSSSSHHHHH",
+    "14": "HSSSSHHHHH",
+    "15": "SSSSSHHHHH",
+    "16": "SSSSSHHHHH",
+    "17": "SSSSSHHHSH",
+    "18": "SSSSSSSSSS",
+    "19": "SSSSSSSSSS",
+    "20": "SSSSSSSSSS"
+   },
+   "soft": {
+    "12": "HHHHHHHHHH",
+    "13": "HHHHHHHHHH",
+    "14": "HHHHHHHHHH",
+    "15": "HHHHHHHHHH",
+    "16": "HHHHHHHHHH",
+    "17": "HHHDDHHHHH",
+    "18": "HSdddSHHHH",
+    "19": "SSSddSSSSS",
+    "20": "SSSSdSSSSS"
+   },
+   "pairs": {
+    "A": "PPPPPPPPPP",
+    "2": "PPPPPPPPPP",
+    "3": "PPPPPPPPPP",
+    "4": "PPPPPPPPPP",
+    "5": "DDDDDDDDDD",
+    "6": "PPPPPPPPPP",
+    "7": "PPPPPPPPPP",
+    "8": "PPPPPPPPPP",
+    "9": "PPPPPPPPPP"
+   }
+  }
+ },
+ "6-H17": {
+  "houseEdgePct": 1.014,
+  "real": {
+   "hard": {
+    "4": "HHHHHHHHHH",
+    "5": "HHHHHHHHHH",
+    "6": "HHHHHHHHHH",
+    "7": "HHHHHHHHHH",
+    "8": "HHHHHHHHHH",
+    "9": "DDDDDDDDDD",
+    "10": "DDDDDDDDDD",
+    "11": "DDDDDDDDDD",
+    "12": "HHHSSHHHHH",
+    "13": "HSSSSHHHHH",
+    "14": "SSSSSHHHHH",
+    "15": "SSSSSHHHHH",
+    "16": "SSSSSHHHHH",
+    "17": "SSSSSSSSSS",
+    "18": "SSSSSSSSSS",
+    "19": "SSSSSSSSSS",
+    "20": "SSSSSSSSSS"
+   },
+   "soft": {
+    "12": "HHHHHHHHHH",
+    "13": "HHHHHHHHHH",
+    "14": "HHHHHHHHHH",
+    "15": "HHHHHHHHHH",
+    "16": "HHHHDHHHHH",
+    "17": "HHHDDHHHHH",
+    "18": "SSSddSSHHH",
+    "19": "SSSSSSSSSS",
+    "20": "SSSSSSSSSS"
+   },
+   "pairs": {
+    "A": "PPPPPPPPPP",
+    "2": "PPPPPPPPPP",
+    "3": "PPPPPPPPPP",
+    "4": "PPPPPPPPPP",
+    "5": "DDDDDDDDDD",
+    "6": "PPPPPPPPPP",
+    "7": "PPPPPPPPPP",
+    "8": "PPPPPPPPPP",
+    "9": "PPPPPPPPPP",
+    "10": "SSSSSSSSSS"
+   }
+  },
+  "free": {
+   "hard": {
+    "4": "HHHHHHHHHH",
+    "5": "HHHHHHHHHH",
+    "6": "HHHHHHHHHH",
+    "7": "HHHHHHHHHH",
+    "8": "HHHHHHHHHH",
+    "9": "DDDDDDDDDD",
+    "10": "DDDDDDDDDD",
+    "11": "DDDDDDDDDD",
+    "12": "HHHSSHHHHH",
+    "13": "HSSSSHHHHH",
+    "14": "HSSSSHHHHH",
+    "15": "SSSSSHHHHH",
+    "16": "SSSSSHHHHH",
+    "17": "SSSSSHHHSH",
+    "18": "SSSSSSSSSS",
+    "19": "SSSSSSSSSS",
+    "20": "SSSSSSSSSS"
+   },
+   "soft": {
+    "12": "HHHHHHHHHH",
+    "13": "HHHHHHHHHH",
+    "14": "HHHHHHHHHH",
+    "15": "HHHHHHHHHH",
+    "16": "HHHHDHHHHH",
+    "17": "HHHDDHHHHH",
+    "18": "HHDDDSHHHH",
+    "19": "SSSddSSSSS",
+    "20": "SSSSdSSSSS"
+   },
+   "pairs": {
+    "A": "PPPPPPPPPP",
+    "2": "PPPPPPPPPP",
+    "3": "PPPPPPPPPP",
+    "4": "PPPPPPPPPP",
+    "5": "DDDDDDDDDD",
+    "6": "PPPPPPPPPP",
+    "7": "PPPPPPPPPP",
+    "8": "PPPPPPPPPP",
+    "9": "PPPPPPPPPP"
+   }
+  }
+ },
+ "8-S17": {
+  "houseEdgePct": 0.697,
+  "real": {
+   "hard": {
+    "4": "HHHHHHHHHH",
+    "5": "HHHHHHHHHH",
+    "6": "HHHHHHHHHH",
+    "7": "HHHHHHHHHH",
+    "8": "HHHHHHHHHH",
+    "9": "DDDDDDDDDD",
+    "10": "DDDDDDDDDD",
+    "11": "DDDDDDDDDD",
+    "12": "HHHHHHHHHH",
+    "13": "HSSSSHHHHH",
+    "14": "HSSSSHHHHH",
+    "15": "SSSSSHHHHH",
+    "16": "SSSSSHHHHH",
+    "17": "SSSSSSSSSS",
+    "18": "SSSSSSSSSS",
+    "19": "SSSSSSSSSS",
+    "20": "SSSSSSSSSS"
+   },
+   "soft": {
+    "12": "HHHHHHHHHH",
+    "13": "HHHHHHHHHH",
+    "14": "HHHHHHHHHH",
+    "15": "HHHHHHHHHH",
+    "16": "HHHHHHHHHH",
+    "17": "HHHDDHHHHH",
+    "18": "SSSddSSHHH",
+    "19": "SSSSSSSSSS",
+    "20": "SSSSSSSSSS"
+   },
+   "pairs": {
+    "A": "PPPPPPPPPP",
+    "2": "PPPPPPPPPP",
+    "3": "PPPPPPPPPP",
+    "4": "PPPPPPPPPP",
+    "5": "DDDDDDDDDD",
+    "6": "PPPPPPPPPP",
+    "7": "PPPPPPPPPP",
+    "8": "PPPPPPPPPP",
+    "9": "PPPPPPPPPP",
+    "10": "SSSSSSSSSS"
+   }
+  },
+  "free": {
+   "hard": {
+    "4": "HHHHHHHHHH",
+    "5": "HHHHHHHHHH",
+    "6": "HHHHHHHHHH",
+    "7": "HHHHHHHHHH",
+    "8": "HHHHHHHHHH",
+    "9": "DDDDDDDDDD",
+    "10": "DDDDDDDDDD",
+    "11": "DDDDDDDDDD",
+    "12": "HHHSSHHHHH",
+    "13": "HSSSSHHHHH",
+    "14": "HSSSSHHHHH",
+    "15": "SSSSSHHHHH",
+    "16": "SSSSSHHHHH",
+    "17": "SSSSSHHHSH",
+    "18": "SSSSSSSSSS",
+    "19": "SSSSSSSSSS",
+    "20": "SSSSSSSSSS"
+   },
+   "soft": {
+    "12": "HHHHHHHHHH",
+    "13": "HHHHHHHHHH",
+    "14": "HHHHHHHHHH",
+    "15": "HHHHHHHHHH",
+    "16": "HHHHHHHHHH",
+    "17": "HHHDDHHHHH",
+    "18": "HSdddSHHHH",
+    "19": "SSSddSSSSS",
+    "20": "SSSSdSSSSS"
+   },
+   "pairs": {
+    "A": "PPPPPPPPPP",
+    "2": "PPPPPPPPPP",
+    "3": "PPPPPPPPPP",
+    "4": "PPPPPPPPPP",
+    "5": "DDDDDDDDDD",
+    "6": "PPPPPPPPPP",
+    "7": "PPPPPPPPPP",
+    "8": "PPPPPPPPPP",
+    "9": "PPPPPPPPPP"
+   }
+  }
+ },
+ "8-H17": {
+  "houseEdgePct": 1.009,
+  "real": {
+   "hard": {
+    "4": "HHHHHHHHHH",
+    "5": "HHHHHHHHHH",
+    "6": "HHHHHHHHHH",
+    "7": "HHHHHHHHHH",
+    "8": "HHHHHHHHHH",
+    "9": "DDDDDDDDDD",
+    "10": "DDDDDDDDDD",
+    "11": "DDDDDDDDDD",
+    "12": "HHHSSHHHHH",
+    "13": "HSSSSHHHHH",
+    "14": "SSSSSHHHHH",
+    "15": "SSSSSHHHHH",
+    "16": "SSSSSHHHHH",
+    "17": "SSSSSSSSSS",
+    "18": "SSSSSSSSSS",
+    "19": "SSSSSSSSSS",
+    "20": "SSSSSSSSSS"
+   },
+   "soft": {
+    "12": "HHHHHHHHHH",
+    "13": "HHHHHHHHHH",
+    "14": "HHHHHHHHHH",
+    "15": "HHHHHHHHHH",
+    "16": "HHHHDHHHHH",
+    "17": "HHHDDHHHHH",
+    "18": "SSSddSSHHH",
+    "19": "SSSSSSSSSS",
+    "20": "SSSSSSSSSS"
+   },
+   "pairs": {
+    "A": "PPPPPPPPPP",
+    "2": "PPPPPPPPPP",
+    "3": "PPPPPPPPPP",
+    "4": "PPPPPPPPPP",
+    "5": "DDDDDDDDDD",
+    "6": "PPPPPPPPPP",
+    "7": "PPPPPPPPPP",
+    "8": "PPPPPPPPPP",
+    "9": "PPPPPPPPPP",
+    "10": "SSSSSSSSSS"
+   }
+  },
+  "free": {
+   "hard": {
+    "4": "HHHHHHHHHH",
+    "5": "HHHHHHHHHH",
+    "6": "HHHHHHHHHH",
+    "7": "HHHHHHHHHH",
+    "8": "HHHHHHHHHH",
+    "9": "DDDDDDDDDD",
+    "10": "DDDDDDDDDD",
+    "11": "DDDDDDDDDD",
+    "12": "HHHSSHHHHH",
+    "13": "HSSSSHHHHH",
+    "14": "HSSSSHHHHH",
+    "15": "SSSSSHHHHH",
+    "16": "SSSSSHHHHH",
+    "17": "SSSSSHHHSH",
+    "18": "SSSSSSSSSS",
+    "19": "SSSSSSSSSS",
+    "20": "SSSSSSSSSS"
+   },
+   "soft": {
+    "12": "HHHHHHHHHH",
+    "13": "HHHHHHHHHH",
+    "14": "HHHHHHHHHH",
+    "15": "HHHHHHHHHH",
+    "16": "HHHHDHHHHH",
+    "17": "HHHDDHHHHH",
+    "18": "HHDDDSHHHH",
+    "19": "SSSddSSSSS",
+    "20": "SSSSdSSSSS"
+   },
+   "pairs": {
+    "A": "PPPPPPPPPP",
+    "2": "PPPPPPPPPP",
+    "3": "PPPPPPPPPP",
+    "4": "PPPPPPPPPP",
+    "5": "DDDDDDDDDD",
+    "6": "PPPPPPPPPP",
+    "7": "PPPPPPPPPP",
+    "8": "PPPPPPPPPP",
+    "9": "PPPPPPPPPP"
+   }
+  }
+ }
+}

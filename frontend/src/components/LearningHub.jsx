@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { PlayingCard } from './casino/PlayingCard'
 import { BritishPontoonSection } from './BritishPontoonLesson'
+import { FreeBetSection } from './FreeBetLesson'
 import { PontoonSection, Spanish21Section } from './NoTensLesson'
 import {
   DEALER_KEYS, chartFor, chartMove, bestMove, DEALER_BUST_PCT,
@@ -832,6 +833,7 @@ const SECTIONS = [
   { id: 'pontoon', label: 'Asian Pontoon', sub: 'No 10s · rules · chart · trainer', icon: '♦', el: PontoonSection },
   { id: 'spanish21', label: 'Spanish 21', sub: 'No 10s · rules · chart · trainer', icon: '♣', el: Spanish21Section },
   { id: 'british', label: 'British Pontoon', sub: 'Twist · stick · buy · trainer', icon: '♥', el: BritishPontoonSection },
+  { id: 'freebet', label: 'Free Bet Blackjack', sub: 'Free doubles and splits · trainer', icon: '★', el: FreeBetSection },
   { id: 'counting', label: 'Card Counting', sub: 'The Hi-Lo course', icon: '𝚺', el: CountingSection },
   { id: 'rules', label: 'House Rules', sub: 'How this table plays', icon: '§', el: RulesSection },
 ]

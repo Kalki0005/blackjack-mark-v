@@ -74,6 +74,7 @@ the hidden card out; `learnerPanel` is null unless it is your turn; `roundMistak
     hands: [{
       cards:[str], total, bet, isBust, isBlackjack,
       canDouble, canSplit, canHit, canStand, canSurrender, canRescue,  // UI gating — authoritative
+      free, freePlays,               // house chips on the hand; plays the house pays for (Free Bet)
       doubled, surrendered, note,    // note: null or a short label, e.g. "5-card 21 pays 3:2"
       fromSplit, fromSplitAces,
       outcome: null|"win"|"loss"|"push"|"blackjack", payout  // Pontoon sets these mid-round when a 21 is paid
@@ -110,7 +111,7 @@ snapshots without it restore with a fresh shoe and `runningCount` 0.
 
 ## 5. Settings schema (`Table._normalize_settings`)
 ```
-{ variant:"classic"|"pontoon"|"spanish21"|"british" /* pontoon: fixed 8 decks, H17, no peek; spanish21: 6 or 8 decks, always peeks */,
+{ variant:"classic"|"pontoon"|"spanish21"|"british"|"freebet" /* pontoon: fixed 8 decks, H17, no peek; spanish21: 6 or 8 decks, always peeks */,
   numDecks:int, dealerHitsSoft17:bool, peekOnTen:bool /* default false */,
   countVisibility:"always"|"hover"|"hidden",
   showStrategyHints:bool, showBustProb:bool, showWinProb:bool,
@@ -126,13 +127,17 @@ A variant is a subclass of `Table` that overrides its hooks (`_legal_actions`, `
 `finish_playing_phase`, `_play_values`, …), chosen by `settings.variant` through `variants.make_table`
 and `restore_table`. Always create tables through those two. Classic behaviour lives in `game.py` and
 must not change when a variant is added. Each variant ships its own solver, generated chart, rules file
-(`PONTOON.md`, `SPANISH21.md`, `BRITISH_PONTOON.md`) and Learning Hub lesson.
+(`PONTOON.md`, `SPANISH21.md`, `BRITISH_PONTOON.md`, `FREE_BET.md`) and Learning Hub lesson.
 
 At a Pontoon table the dealer has one card (never `"?"`) until everyone has played, side bets are
 forced to 0, and insurance is settled when the dealer draws.
 
 At a British Pontoon table both dealer cards are `"?"` until everyone has played, there is no insurance,
 and mistake records have `dealer_upcard: null`. A doubled hand may go on hitting.
+
+At a Free Bet table a hand's `bet` is only the player's own chips and `free` is the house's: a win pays
+`2*bet + free`, a push returns `bet`, a loss nothing. `freePlays` lists which of the legal double/split
+the house pays for. Mistake records add `free_hand` and `free_plays`.
 
 ## 7. Invariants (QA guards these)
 - Money: bet deducted up front; win pays 2×, blackjack 2.5×, push 1×, double/split stake ×2.
