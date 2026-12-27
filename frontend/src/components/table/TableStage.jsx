@@ -4,6 +4,7 @@ import { CardRow } from '../casino/PlayingCard'
 import { SeatSpot } from '../casino/SeatSpot'
 import { Table2D, SEAT_ANCHORS, DEALER_CARD_ANCHOR, SHOE_ANCHOR } from '../casino/Table2D'
 import { sumChips } from '../../hooks/useBets'
+import { seatStake } from '../../lib/tableView'
 
 /** The felt, the seats with their cards and chips, and the dealer's hand. */
 export function TableStage({ view, theme, numDecks, username, bets, queued, dealStep, onToggleSeat, onQuickAction }) {
@@ -36,7 +37,7 @@ export function TableStage({ view, theme, numDecks, username, bets, queued, deal
           const seatResolved = (seat.hands?.length || 0) > 0 && seat.hands.every(h => h.outcome != null)
           // Only show the physical chip trail while it matches the live bet
           // (doubles/splits/rejoins fall back to a clean decomposition).
-          const liveBet = seat.hands?.length ? seat.hands.reduce((s, h) => s + (h.bet || 0), 0) : seat.bet
+          const liveBet = seatStake(seat)
           const trailOk = seatIsMine && sumChips(bets.chips.main) === liveBet
           // vector from this seat back to the shoe — cards fly in along it
           const ddx = `${(SHOE_ANCHOR.xPct - anchor.xPct).toFixed(1)}vw`

@@ -9,6 +9,9 @@ export function dealerRevealMs(dealer) {
   return draws > 0 ? (0.2 + (draws - 1) * 0.45 + 0.6) * 1000 : 250
 }
 
+/** A seat's main stake: every hand once dealt (splits and doubles add to it), else the bet placed. */
+export const seatStake = (seat) => (seat.hands?.length ? seat.hands.reduce((s, h) => s + (h.bet || 0), 0) : seat.bet)
+
 // Round result for the centre popup — derived entirely from hand payouts.
 function roundResult(mySeats) {
   let roundReturn = 0, anyWin = false, anyPush = false
@@ -48,7 +51,7 @@ export function tableView(tableState, profile) {
     activeHand: activeSeat?.hands?.[activeHandIndex],
     myInsuranceSeat: mySeats.find(s => s.isOccupied && !s.insuranceDecisionMade),
     hideDealer: gameState === 'playing' || gameState === 'insurance',
-    betOnTable: mySeats.reduce((sum, s) => sum + s.bet + (s.ppBet || 0) + (s.t3Bet || 0), 0),
+    betOnTable: mySeats.reduce((sum, s) => sum + seatStake(s) + (s.ppBet || 0) + (s.t3Bet || 0), 0),
     result: gameState === 'game_over' ? roundResult(mySeats) : null,
   }
 }
