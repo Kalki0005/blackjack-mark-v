@@ -11,38 +11,52 @@ Phase 1 engine fixes (E2–E6, E8) reflected.
 ---
 
 ## 1. WebSocket — client → server
-Socket.IO, default namespace. Server replies by broadcasting `state_update` to the room
-(plus a direct `room_created`/`room_joined` to the caller). `room` is the 6-char code.
+Socket.IO, default namespace. Connect with `auth: {token}` (§3); a bad token is refused with
+`connect_error` "auth". The server knows who you are from the connection: **no event carries a
+username**, and any sent is ignored. Room events need you to have joined that room. After every
+change each member gets their own `state_update`. `room` is the 6-char code.
 
 | Event | Payload | Notes |
 |---|---|---|
-| `create_room` | `{username, settings?, is_public?, solo?, room_name?, bots?}` | `settings` overrides the host's saved settings; `bots` 0–3 (ignored if `solo`). |
-| `join_room` | `{room}` | Rebuilds from DB snapshot if not in memory. |
-| `sit_player` | `{room, username, seats:[int], main_bet, pp_bet, t3_bet}` | Locks bets; cap 3 seats/player in rooms, uncapped solo. Validated: ints, `main_bet > 0`, side bets ≥ 0, unique seats in 1..7. |
-| `leave_table` | `{room, username}` | Only during `betting`. |
+| `create_room` | `{settings?, is_public?, solo?, room_name?, bots?}` | `settings` overrides the host's saved settings; `bots` 0–3 (ignored if `solo`). |
+| `join_room` | `{room, rejoin?}` | Rebuilds from the DB snapshot if not in memory. With `rejoin`, a missing room gives `room_gone` instead of `error`. |
+| `sit_player` | `{room, seats:[int], main_bet, pp_bet, t3_bet}` | Locks bets; cap 3 seats/player in rooms, uncapped solo. Validated: ints, `main_bet > 0`, side bets ≥ 0, unique seats in 1..7. |
+| `leave_table` | `{room}` | Give up your seats but stay in the room. Only during `betting`. |
+| `leave_room` | `{room}` | Walk away at any time. Hands in play stand; seats are freed when the round ends. |
 | `execute_deal` | `{room, cut?}` | `cut` 0.05–0.95 cut fraction (math-neutral rotation) when a shuffle is pending. |
-| `submit_action` | `{room, username, action}` | `action ∈ {hit, stand, double, split}`. Server checks the *named* user owns the turn — but `username` is client-supplied (no auth yet, see §8). Anything not legal for the hand right now (unknown verb, split on a non-pair or at 4 hands, double on 3+ cards or unaffordable) is a silent no-op and is **not** graded as a strategy mistake. Mistakes are graded against the best *legal* play ("double" unavailable → hit, or stand on soft 18/19). |
-| `buy_insurance` | `{room, seat_number, wants_insurance}` | Exactly one decision per seat **in the round**; repeats and seats not in `activeSeatNumbers` are ignored. Unaffordable insurance counts as declined. The phase closes once every active seat has decided. (Seat ownership is not checked — no auth yet, §8.) |
+| `submit_action` | `{room, action}` | `action ∈ {hit, stand, double, split}`. Only the player whose turn it is. Anything not legal for the hand right now (unknown verb, split on a non-pair or at 4 hands, double on 3+ cards or unaffordable) is a silent no-op and is **not** graded as a strategy mistake. Mistakes are graded against the best *legal* play ("double" unavailable → hit, or stand on soft 18/19). |
+| `buy_insurance` | `{room, seat_number, wants_insurance}` | Exactly one decision per seat **in the round**; repeats and seats not in `activeSeatNumbers` are ignored. Unaffordable insurance counts as declined. The phase closes once every active seat has decided. Your own seats only. |
 | `clear_round` | `{room}` | Reset to `betting` for the next round. |
-| `reload_bankroll` | `{room, username}` | Tops balance up to $5,000 (only raises). |
+| `reload_bankroll` | `{room}` | Tops balance up to $5,000 (only raises), seated or not, between rounds. |
+
+`execute_deal`, `submit_action`, `buy_insurance` and `clear_round` need a seat. A player sits at one
+table at a time: sitting down elsewhere leaves the old one. Events are rate limited per connection.
 
 ## 2. WebSocket — server → client
 | Event | Payload |
 |---|---|
 | `room_created` | `{room, state}` (state = §4 snapshot) |
 | `room_joined` | `{room, state}` |
-| `state_update` | the §4 snapshot (broadcast to room on every change) |
+| `state_update` | §4 as **you** may see it (`Table.view_for` + clock fields) |
+| `profile` | `{username, balance}` after a round, a reload or leaving |
+| `room_gone` | `{room}`: it no longer exists |
 | `error` | `{message}` |
 
 ## 3. REST
-Auth: `POST /api/register`, `POST /api/login`, `GET /api/auth/config`,
-`POST /api/auth/google`, `GET /api/auth/discord/login`, `GET /api/auth/discord/callback`,
-`POST /api/account/rename {username, new_username}`.
-Data: `GET /api/stats/<username>`, `GET|PUT /api/settings/<username>`,
-`GET /api/rooms/public`, `GET /api/rooms/<username>`.
+`POST /api/register`, `POST /api/login`, `POST /api/auth/google`, `POST /api/auth/exchange {code}`;
+the last three return `{username, balance, token}`. Send the token as `Authorization: Bearer <token>`;
+401 means sign in again. It is signed with `SECRET_KEY` and lasts 30 days.
+Discord: `GET /api/auth/discord/login` → callback → `FRONTEND_URL/?login_code=…` (one use, 60 s) →
+`/api/auth/exchange`. Public: `GET /api/auth/config`, `GET /api/rooms/public`.
+Signed in: `GET /api/me`, `GET /api/me/stats`, `GET|PUT /api/me/settings`,
+`POST /api/account/rename {new_username}` (409 while seated).
 
 ## 4. Game state snapshot (`Table.to_json()`)
-The single source of truth the frontend renders. Shape:
+The server's own full state. Clients never get this: they get `view_for(name)`, in which, until the
+round ends, the dealer's second card is `"?"`, `dealerHand.total` is the upcard and the count leaves
+the hidden card out; `learnerPanel` is null unless it is your turn; `roundMistakes` are yours only;
+`playerStats` is `{}`. Rooms add `turnSecondsLeft` (null when nobody is on the clock) and
+`awayPlayers: [name]`. Shape:
 ```
 {
   gameState: "betting"|"insurance"|"playing"|"dealer_turn"|"game_over",
@@ -87,11 +101,10 @@ Card string = rank+suit, e.g. `"A♠"`, `"10♥"`. Suits: ♠♥♦♣.
 **Persisted snapshot (`Table.to_snapshot()`, server-only).** `GameRoom.state` stores the §4
 snapshot **plus** a private `engine` block: `{shoe:{numDecks, cards:[str], cutCardPosition,
 reshuffleNeeded}, insuranceResponses:{"<seat>":bool}, readyPlayers:[str],
-pendingMistakes:{"<seat>":[[mistake]...per hand]}}`. `from_snapshot(to_snapshot())`
+openingBalances:{name:int}, pendingMistakes:{"<seat>":[[mistake]...per hand]}}`. `from_snapshot(to_snapshot())`
 round-trips exactly (one `Player` per name across seats, insurance bet, shoe and count).
-The `engine` block holds the **future card order** — never send it to a client; REST
-uses `Table.public_view()`. Legacy snapshots without it restore with a fresh shoe and
-`runningCount` 0.
+The `engine` block holds the **future card order** — never send it to a client. Legacy
+snapshots without it restore with a fresh shoe and `runningCount` 0.
 
 ## 5. Settings schema (`Table._normalize_settings`)
 ```
@@ -138,12 +151,18 @@ map onto hit/stand/double or new verbs — decide at build time, document here).
   reshuffled (never a card on the table) and the count restarts from the cards in play.
   Hi-Lo invariant: `runningCount` + Hi-Lo sum of the cards left in the shoe = 0.
 
-## 8. Known gaps (fix in Phase 3 — do not build on these as if they were true)
-- **No authentication.** `username` in every socket event and REST write is trusted as sent.
-- **Hole card leaks:** `dealerHand.cards` includes the face-down card during play; the
-  client just hides it. Same for `learnerPanel` (broadcast to the whole room).
-- **Silent failures:** only `join_room` emits `error`; other rejections just append a log line.
-- **`playerStats` is usually `{}`** on the wire (cleared before broadcast); stats come from REST.
-- **Settings are not fully validated** (string fields accept anything);
-  `countVisibility: "hover"` is unimplemented. (`numDecks` 1/2 fixed in Phase 1.)
+## 8. Rooms and the clock (`rooms.py`)
+- The server owns the clock: 30 s per decision (a hit restarts it; insurance is one 30 s phase).
+  At zero it stands, or declines insurance. Moves made by the clock are not graded as mistakes.
+- A dropped connection keeps its seat for 20 s, then its hands stand and the seat is freed.
+- Everything touching a table holds `room.lock`. `SEAT_LOCK` is taken before a room lock, never
+  after, and only one room lock is held at a time.
+- Rooms are saved about once a second by the clock thread. After a restart an interrupted round
+  continues if every player's account is unchanged; otherwise it is void and bets are returned.
+- Rooms live in one process's memory, so run exactly one server process.
+
+## 9. Known gaps
+- `countVisibility: "hover"` is unimplemented.
+- Signing out forgets the token but cannot revoke it; it stays valid until it expires.
+- Anyone seated can deal while others are still choosing their bets.
 - **`dealer_turn` is never observed** by clients: the dealer plays out inside one call.

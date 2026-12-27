@@ -9,10 +9,12 @@ import { LearningHub } from './components/LearningHub'
 import { AssessmentOverlay } from './components/Assessment'
 import { PlayerStats } from './components/PlayerStats'
 import { EngineSettings } from './components/EngineSettings'
+import {
+  API_BASE, SIGNED_OUT_EVENT, apiFetch, clearRoom, clearSession, loadRoom, loadSession, saveRoom, saveSession,
+} from './lib/api'
 
 let socket
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 
 const DEFAULT_SETTINGS = {
   numDecks: 6,
@@ -109,10 +111,8 @@ function ActionBtn({ label, onClick, variant = 'default', disabled = false, icon
 // ─── MAIN APP ─────────────────────────────────────────────────────────────────
 
 export default function App() {
-  const [userProfile, setUserProfile] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('bj_session') || 'null') } catch { return null }
-  })
-  const [screen, setScreen] = useState(() => localStorage.getItem('bj_session') ? 'MENU' : 'AUTH')
+  const [userProfile, setUserProfile] = useState(loadSession)
+  const [screen, setScreen] = useState(() => (loadSession() ? 'MENU' : 'AUTH'))
   const [isLogin, setIsLogin] = useState(true)
   const [authUser, setAuthUser] = useState('')
   const [authPass, setAuthPass] = useState('')
@@ -187,7 +187,6 @@ export default function App() {
   const prevLogCount = useRef(0)
   const [, setLastWin] = useState(null)
   const [decisionSeconds, setDecisionSeconds] = useState(30)
-  const timerTickedRef = useRef(false)
 
   const audio = useAudio(settings.audioEnabled !== false)
 
@@ -219,24 +218,55 @@ export default function App() {
   const userProfileRef = useRef(userProfile)
   userProfileRef.current = userProfile
 
-  const syncBalance = useCallback((state) => {
+  const setBalance = useCallback((username, balance) => {
     const profile = userProfileRef.current
-    if (!profile || !state?.players) return
-    const me = state.players.find(p => p.name === profile.username)
-    if (me && me.balance !== profile.balance) {
-      const updated = { ...profile, balance: me.balance }
-      setUserProfile(updated)
-      localStorage.setItem('bj_session', JSON.stringify(updated))
-    }
+    if (!profile || profile.username !== username || profile.balance === balance) return
+    const updated = { ...profile, balance }
+    setUserProfile(updated)
+    saveSession(updated)
   }, [])
+  const syncBalance = useCallback((state) => {
+    const me = state?.players?.find(p => p.name === userProfileRef.current?.username)
+    if (me) setBalance(me.name, me.balance)
+  }, [setBalance])
+
+  const signOut = useCallback((notice = '') => {
+    clearSession(); clearRoom()
+    setUserProfile(null); setTableState(null); setScreen('AUTH'); setAuthNotice(notice)
+  }, [])
+
+  // The server no longer accepts our session (expired, or its key changed).
+  useEffect(() => {
+    const onSignedOut = () => signOut('Please sign in again.')
+    window.addEventListener(SIGNED_OUT_EVENT, onSignedOut)
+    return () => window.removeEventListener(SIGNED_OUT_EVENT, onSignedOut)
+  }, [signOut])
 
   // ── Socket ────────────────────────────────────────────────────────
 
+  // One connection per sign-in: the server ties it to the account in the token.
+  const token = userProfile?.token
   useEffect(() => {
-    socket = io(API_BASE, { transports: ['websocket'] })
-    socket.on('connect', () => setConnected(true))
+    if (!token) return
+    socket = io(API_BASE, { transports: ['websocket'], auth: { token } })
+    socket.on('connect', () => {
+      // After a reload or a dropped connection, go back to our table.
+      if (!pendingRoomRef.current && loadRoom()) {
+        socket.emit('join_room', { room: loadRoom(), rejoin: true })
+      }
+      setConnected(true)
+    })
+    socket.on('connect_error', (err) => {
+      if (err.message === 'auth') window.dispatchEvent(new Event(SIGNED_OUT_EVENT))
+    })
+    socket.on('profile', (data) => setBalance(data.username, data.balance))
+    socket.on('room_gone', () => {
+      clearRoom(); setTableState(null)
+      setScreen(s => (s === 'TABLE' ? 'MENU' : s))
+    })
     socket.on('disconnect', () => setConnected(false))
     socket.on('room_created', (data) => {
+      saveRoom(data.room)
       setRoomCode(data.room); setTableState(data.state); syncBalance(data.state)
       if (pendingCreateShareRef.current) {
         pendingCreateShareRef.current = false
@@ -245,11 +275,16 @@ export default function App() {
         setScreen('TABLE')
       }
     })
-    socket.on('room_joined', (data) => { setRoomCode(data.room); setTableState(data.state); syncBalance(data.state); setScreen('TABLE') })
+    socket.on('room_joined', (data) => {
+      saveRoom(data.room)
+      setSoloMode(!!data.state.isSolo)
+      setRoomCode(data.room); setTableState(data.state); syncBalance(data.state)
+      setScreen(s => (s === 'CREATE' ? s : 'TABLE')) // a reconnect must not skip the share step
+    })
     socket.on('state_update', (data) => { setTableState(data); syncBalance(data) })
     socket.on('error', (data) => alert(data.message))
-    return () => socket.disconnect()
-  }, [syncBalance])
+    return () => { socket.disconnect(); setConnected(false) }
+  }, [token, syncBalance, setBalance])
 
   // Fetch which social providers are enabled (and the Google client id).
   useEffect(() => {
@@ -260,7 +295,7 @@ export default function App() {
   }, [])
 
   const startSession = useCallback((profile) => {
-    localStorage.setItem('bj_session', JSON.stringify(profile))
+    saveSession(profile)
     setUserProfile(profile)
     setScreen('MENU')
   }, [])
@@ -270,7 +305,7 @@ export default function App() {
     if (connected && userProfile?.username && pendingRoomRef.current) {
       const code = pendingRoomRef.current
       pendingRoomRef.current = null
-      socket.emit('join_room', { room: code, username: userProfile.username })
+      socket.emit('join_room', { room: code })
     }
   }, [connected, userProfile])
 
@@ -278,19 +313,23 @@ export default function App() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const room = params.get('room')
-    const socialUser = params.get('social_user')
-    const socialBalance = params.get('social_balance')
+    const loginCode = params.get('login_code')
     const authErr = params.get('auth_error')
 
     if (room) pendingRoomRef.current = room.toUpperCase().trim()
     if (authErr) setAuthNotice(SOCIAL_ERRORS[authErr] || 'Sign-in failed.')
 
-    if (socialUser) {
-      const profile = { username: socialUser, balance: parseInt(socialBalance || '5000', 10) }
-      startSession(profile)
+    if (loginCode) {
+      apiFetch('/api/auth/exchange', { method: 'POST', body: { code: loginCode } })
+        .then(async res => {
+          const data = await res.json()
+          if (res.ok) startSession(data)
+          else setAuthError(data.error)
+        })
+        .catch(() => setAuthError('Cannot reach server.'))
     }
 
-    if (room || socialUser || authErr) {
+    if (room || loginCode || authErr) {
       window.history.replaceState({}, '', window.location.pathname)
     }
   }, [startSession])
@@ -298,13 +337,10 @@ export default function App() {
   const handleGoogleCredential = useCallback(async (credential) => {
     setAuthError(''); setAuthNotice('')
     try {
-      const res = await fetch(`${API_BASE}/api/auth/google`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ credential }),
-      })
+      const res = await apiFetch('/api/auth/google', { method: 'POST', body: { credential } })
       const data = await res.json()
       if (!res.ok) { setAuthError(data.error || 'Google sign-in failed.'); return }
-      startSession({ username: data.username, balance: data.balance })
+      startSession(data)
     } catch { setAuthError('Cannot reach server.') }
   }, [startSession])
 
@@ -313,7 +349,7 @@ export default function App() {
     let cancelled = false
     const loadSettings = async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/settings/${userProfile.username}`)
+        const res = await apiFetch('/api/me/settings')
         if (!res.ok) return
         const data = await res.json()
         if (!cancelled) {
@@ -332,11 +368,7 @@ export default function App() {
     localStorage.setItem('bj_settings', JSON.stringify(next))
     if (!userProfile?.username) return
     try {
-      const res = await fetch(`${API_BASE}/api/settings/${userProfile.username}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(next),
-      })
+      const res = await apiFetch('/api/me/settings', { method: 'PUT', body: next })
       if (res.ok) {
         const saved = await res.json()
         setSettings(saved)
@@ -402,15 +434,16 @@ export default function App() {
   }, [tableState, audio])
 
   useEffect(() => {
-    if (tableState?.gameState !== 'playing') return
-    setDecisionSeconds(30)
-    timerTickedRef.current = false // fresh turn — expiry only counts after a real tick
-    const t = setInterval(() => {
-      timerTickedRef.current = true
-      setDecisionSeconds(s => Math.max(0, s - 1))
-    }, 1000)
+    // The server owns the clock and stands for you when it runs out; this only
+    // counts down what it told us. (Seconds, not a time: clocks can disagree.)
+    const left = tableState?.turnSecondsLeft
+    if (left == null) return
+    const end = Date.now() + left * 1000
+    const tick = () => setDecisionSeconds(Math.max(0, Math.ceil((end - Date.now()) / 1000)))
+    tick()
+    const t = setInterval(tick, 250)
     return () => clearInterval(t)
-  }, [tableState?.gameState, tableState?.activeHandIndex, tableState?.activeSeatTurnIdx])
+  }, [tableState])
 
   useEffect(() => {
     logsEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -423,14 +456,13 @@ export default function App() {
     if (!authUser || !authPass) { setAuthError('Fill in both fields.'); return }
     setAuthLoading(true); setAuthError('')
     try {
-      const res = await fetch(`${API_BASE}/api/${isLogin ? 'login' : 'register'}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: authUser, password: authPass })
+      const res = await apiFetch(isLogin ? '/api/login' : '/api/register', {
+        method: 'POST', body: { username: authUser, password: authPass },
       })
       const data = await res.json()
       if (!res.ok) { setAuthError(data.error); return }
       if (isLogin) {
-        startSession({ username: data.username, balance: data.balance })
+        startSession(data)
       } else {
         setIsLogin(true); setAuthUser(''); setAuthPass('')
         alert('Account created! Please log in.')
@@ -439,10 +471,7 @@ export default function App() {
     finally { setAuthLoading(false); setAuthPass('') }
   }
 
-  const handleSignOut = () => {
-    localStorage.removeItem('bj_session')
-    setUserProfile(null); setTableState(null); setScreen('AUTH')
-  }
+  const handleSignOut = () => signOut()
 
   const openRename = () => {
     setProfileOpen(false)
@@ -457,15 +486,12 @@ export default function App() {
     if (next === (userProfile?.username || '')) { setRenameOpen(false); return }
     setRenameSaving(true); setRenameError('')
     try {
-      const res = await fetch(`${API_BASE}/api/account/rename`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: userProfile.username, new_username: next }),
-      })
+      const res = await apiFetch('/api/account/rename', { method: 'POST', body: { new_username: next } })
       const data = await res.json()
       if (!res.ok) { setRenameError(data.error || 'Could not update username.'); return }
       const updated = { ...userProfile, username: data.username }
       setUserProfile(updated)
-      localStorage.setItem('bj_session', JSON.stringify(updated))
+      saveSession(updated)
       setRenameOpen(false)
       setShareToast('Username updated')
       setTimeout(() => setShareToast(''), 1600)
@@ -478,7 +504,11 @@ export default function App() {
   // Leaving the table triggers the chess.com-style session review (if any
   // hands were played), shown on top of the menu.
   const exitToLobby = () => {
-    socket.emit('leave_table', { room: roomCode, username: userProfile.username })
+    const midHand = ['playing', 'insurance'].includes(tableState?.gameState)
+      && tableState.seats.some(s => s.playerName === userProfile.username)
+    if (midHand && !window.confirm('Leave now? Your unfinished hands will stand.')) return
+    socket.emit('leave_room', { room: roomCode })
+    clearRoom()
     const r = sessionReview.current
     sessionReview.current = emptyReview()
     setOptionsOpen(false)
@@ -493,7 +523,7 @@ export default function App() {
     sessionReview.current = emptyReview()
     setAssessment(null)
     pendingCreateShareRef.current = false
-    socket.emit('create_room', { username: userProfile.username, settings, is_public: false, solo: true })
+    socket.emit('create_room', { settings, is_public: false, solo: true })
   }
 
   // Open the Create Room screen with controls seeded from account settings.
@@ -517,7 +547,6 @@ export default function App() {
     setAssessment(null)
     pendingCreateShareRef.current = true
     socket.emit('create_room', {
-      username: userProfile.username,
       settings: { ...settings, tableTheme: createTheme, numDecks: createDecks, dealerHitsSoft17: createSoft17, peekOnTen: createPeekTen },
       is_public: createVisibility === 'public',
       room_name: createName,
@@ -531,7 +560,7 @@ export default function App() {
     setSoloMode(false)
     sessionReview.current = emptyReview()
     setAssessment(null)
-    socket.emit('join_room', { room: c, username: userProfile.username })
+    socket.emit('join_room', { room: c })
   }
 
   // Keep the public list live while the Join screen is open.
@@ -545,7 +574,7 @@ export default function App() {
   const refreshPublicRooms = useCallback(async () => {
     setLoadingPublic(true)
     try {
-      const res = await fetch(`${API_BASE}/api/rooms/public`)
+      const res = await apiFetch('/api/rooms/public')
       const data = await res.json()
       setPublicRooms(data.rooms || [])
     } catch { setPublicRooms([]) }
@@ -624,7 +653,7 @@ export default function App() {
   const lockBets = () => {
     if (selectedSeats.length === 0) { alert('Select at least one seat.'); return }
     if (mainBet <= 0) { alert('Main bet must be > 0.'); return }
-    socket.emit('sit_player', { room: roomCode, username: userProfile.username, seats: selectedSeats, main_bet: mainBet, pp_bet: ppBet, t3_bet: t3Bet })
+    socket.emit('sit_player', { room: roomCode, seats: selectedSeats, main_bet: mainBet, pp_bet: ppBet, t3_bet: t3Bet })
     setSelectedSeats([])
     setEditingBet(false)
   }
@@ -633,7 +662,7 @@ export default function App() {
     if (action === 'hit') audio.playDeal()
     if (action === 'stand') audio.playStand()
     if (action === 'double' || action === 'split') audio.playChip()
-    socket.emit('submit_action', { room: roomCode, action, username: userProfile.username })
+    socket.emit('submit_action', { room: roomCode, action })
   }
   const buyInsurance = (seatNum, wants) => socket.emit('buy_insurance', { room: roomCode, seat_number: seatNum, wants_insurance: wants })
 
@@ -721,16 +750,6 @@ export default function App() {
     if (gameState === 'betting' || gameState === 'game_over') setPendingActions({})
   }, [gameState])
 
-  // Decision timer expiry: the game plays for you (stand) so the table never stalls.
-  // (A queued action would already have fired the moment the turn arrived.)
-  // Guarded by timerTickedRef: a stale 0 from a PREVIOUS expired turn must not
-  // insta-stand a fresh turn before its 30s reset has rendered.
-  useEffect(() => {
-    if (decisionSeconds !== 0 || !timerTickedRef.current) return
-    if (gameState === 'playing' && isMyTurn) submitAction('stand')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [decisionSeconds, gameState, isMyTurn])
-
   const editBet = () => {
     const mySeats = seats.filter(s => s.playerName === userProfile?.username)
     if (mySeats.length) {
@@ -742,7 +761,7 @@ export default function App() {
       })
     }
     setEditingBet(true)
-    socket.emit('leave_table', { room: roomCode, username: userProfile.username })
+    socket.emit('leave_table', { room: roomCode })
   }
 
   const OptionsModal = () => optionsOpen && (
@@ -784,7 +803,7 @@ export default function App() {
           ))}
         </div>
         <div className="flex gap-2 mt-4">
-          <button onClick={() => socket.emit('reload_bankroll', { room: roomCode, username: userProfile.username })}
+          <button onClick={() => socket.emit('reload_bankroll', { room: roomCode })}
             disabled={myBalance >= 5000}
             className={`action-btn action-btn--deal flex-1 py-3 text-[10px] ${myBalance >= 5000 ? 'opacity-40 cursor-not-allowed' : ''}`}>
             {myBalance >= 5000 ? 'Balance ≥ $5,000' : 'Reload to $5,000'}
@@ -1430,7 +1449,7 @@ export default function App() {
         <div className="hud-line"><span className="hud-lbl">Balance</span><span className="hud-val">${myBalance.toLocaleString()}</span></div>
         <div className="hud-line"><span className="hud-lbl">Total bet</span><span className="hud-val">${totalBet.toLocaleString()}</span></div>
         {gameState === 'betting' && myBalance < 5000 && (
-          <button onClick={() => socket.emit('reload_bankroll', { room: roomCode, username: userProfile.username })}
+          <button onClick={() => socket.emit('reload_bankroll', { room: roomCode })}
             className="hud-reload">↻ Reload to $5,000</button>
         )}
       </div>
@@ -1472,12 +1491,13 @@ export default function App() {
         {gameState === 'playing' && !isMyTurn && (
           <div className="hud-text text-xs uppercase tracking-[0.2em] text-white/50">
             Waiting for <span className="text-[#c9a227] font-bold">{activeSeat?.playerName || '...'}</span>
+            {(tableState?.awayPlayers || []).includes(activeSeat?.playerName) && <span className="text-white/35"> (disconnected)</span>}
             <span className="text-white/35 ml-2">· queue your move below your seat</span>
           </div>
         )}
         {gameState === 'insurance' && myInsuranceSeat && (
           <div className="bet-bar">
-            <span className="hud-text text-[10px] text-[#c9a227] uppercase tracking-widest">Dealer shows Ace</span>
+            <span className="hud-text text-[10px] text-[#c9a227] uppercase tracking-widest">Dealer shows Ace · {decisionSeconds}s</span>
             <ActionBtn label={`Insurance $${Math.floor(myInsuranceSeat.bet / 2)}`} variant="insurance" onClick={() => buyInsurance(myInsuranceSeat.number, true)} />
             <ActionBtn label="No Thanks" variant="decline" onClick={() => buyInsurance(myInsuranceSeat.number, false)} />
           </div>

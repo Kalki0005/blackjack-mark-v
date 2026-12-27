@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { MistakeCard } from './Assessment'
+import { apiFetch } from '../lib/api'
 import { classifyMistake, accuracyGrade, SEVERITY_META } from '../lib/strategy'
-
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 
 function Ring({ pct, label, color, sub }) {
   const R = 52
@@ -33,7 +32,7 @@ export function PlayerStats({ userProfile, onBack }) {
 
   useEffect(() => {
     let cancelled = false
-    fetch(`${API_BASE}/api/stats/${userProfile.username}`)
+    apiFetch('/api/me/stats')
       .then(r => { if (!r.ok) throw new Error('Could not load your statistics.'); return r.json() })
       .then(d => { if (!cancelled) setStats(d) })
       .catch(e => { if (!cancelled) setError(e.message) })

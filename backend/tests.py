@@ -801,25 +801,11 @@ class TestSnapshotRoundTrip(unittest.TestCase):
         self.assertFalse(r.seats[0].hands[0].from_split_aces)
         self.assertTrue(r.to_json()["seats"][0]["hands"][0]["canSplit"])
 
-    def test_public_view_never_exposes_the_shoe(self):
+    def test_player_view_never_exposes_the_shoe(self):
         t = Table()
         t.add_player("P", [1], 100, 0, 0, current_balance=5000)
-        snap = t.to_snapshot()
-        self.assertIn(Table.PRIVATE_KEY, snap)
-        self.assertNotIn(Table.PRIVATE_KEY, t.to_json())
-        self.assertEqual(Table.public_view(snap), t.to_json())
-
-    def test_legacy_snapshot_without_shoe_resets_the_count(self):
-        # An old to_json()-only snapshot has no shoe: a fresh shoe => count 0.
-        t, seat = seat_and_deal(
-            player_cards=[('5', '♠'), ('6', '♥')],
-            dealer_cards=[('4', '♣'), ('3', '♦')],
-            bet=100, balance=10000,
-        )
-        self.assertEqual(t.running_count, 4)
-        r = Table.from_snapshot(self._via_db(t.to_json()))
-        self.assertEqual(r.running_count, 0)
-        self.assertEqual(len(r.shoe.cards), 312)
+        self.assertIn(Table.PRIVATE_KEY, t.to_snapshot())
+        self.assertNotIn(Table.PRIVATE_KEY, t.view_for("P"))
 
 
 # =====================================================================
@@ -939,12 +925,14 @@ class TestSettings(unittest.TestCase):
         self.assertEqual(r.settings, t.settings)
         self.assertEqual(len(r.shoe.cards), 104)
 
-    def test_string_settings_are_not_validated(self):
-        # Documented gap: dealSpeed/countVisibility/tableTheme accept any string.
-        s = Table._normalize_settings({"dealSpeed": "warp", "countVisibility": "x",
-                                       "tableTheme": "neon"})
-        self.assertEqual((s["dealSpeed"], s["countVisibility"], s["tableTheme"]),
-                         ("warp", "x", "neon"))
+    def test_junk_settings_fall_back_to_defaults(self):
+        s = Table._normalize_settings({"dealSpeed": "warp", "countVisibility": ["x"],
+                                       "tableTheme": "neon", "numDecks": "abc"})
+        self.assertEqual((s["dealSpeed"], s["countVisibility"], s["tableTheme"], s["numDecks"]),
+                         ("normal", "always", "green", 6))
+        self.assertEqual(Table._normalize_settings({"numDecks": 10 ** 6})["numDecks"], 8)
+        self.assertEqual(Table._normalize_settings("junk"), Table._normalize_settings({}))
+
 
 
 # =====================================================================
@@ -1252,33 +1240,6 @@ class TestTurnOwnership(unittest.TestCase):
         self.assertTrue(t.seats[0].occupied)
 
 
-class TestRoomPersistence(unittest.TestCase):
-    """app.py stores the full snapshot but never serves the shoe over REST."""
-
-    def setUp(self):
-        self.app = _import_app()
-        if self.app is None:
-            self.skipTest("app.py (web deps) unavailable")
-
-    def test_user_rooms_endpoint_strips_private_block(self):
-        app = self.app
-        t = Table()
-        t.add_player("ShoeLeakCheck", [1], 100, 0, 0, current_balance=5000)
-        with app.app.app_context():
-            app.db.session.add(app.GameRoom(id="ZZLEAK", state=t.to_snapshot()))
-            app.db.session.commit()
-            try:
-                resp = app.app.test_client().get("/api/rooms/ShoeLeakCheck")
-                rooms = resp.get_json()["rooms"]
-                self.assertEqual(len(rooms), 1)
-                self.assertNotIn(Table.PRIVATE_KEY, rooms[0]["state"])
-                restored = Table.from_snapshot(app.GameRoom.query.get("ZZLEAK").state)
-                self.assertEqual(restored.shoe.to_dict(), t.shoe.to_dict())
-            finally:
-                app.GameRoom.query.filter_by(id="ZZLEAK").delete()
-                app.db.session.commit()
-
-
 class TestInputValidation(unittest.TestCase):
     """REVIEW E1/E7: client-supplied bets and seats must be validated."""
 
@@ -1467,6 +1428,410 @@ class TestPeekOnTen(unittest.TestCase):
         self.assertEqual(t.game_state, "playing")
         t.execute_action("P", "double")
         self.assertEqual((t.game_state, seat.player.balance), ("game_over", 800))
+
+
+# =====================================================================
+# 18. Phase 3: sessions, private views, the server clock, leavers
+# =====================================================================
+
+class TestPrivateView(unittest.TestCase):
+
+    def _dealt(self, dealer, **kw):
+        return seat_and_deal([('10', '♠'), ('6', '♥')], dealer, **kw)[0]
+
+    def test_hole_card_is_hidden_until_the_round_ends(self):
+        for dealer in ([('K', '♣'), ('5', '♦')], [('A', '♣'), ('5', '♦')]):
+            t = self._dealt(dealer)
+            view = t.view_for("P")
+            self.assertEqual(view["dealerHand"]["cards"], [str(t.dealer_hand.cards[0]), "?"])
+            self.assertEqual(view["dealerHand"]["total"], t.dealer_hand.cards[0].value())
+            self.assertNotIn("5♦", json.dumps(view, ensure_ascii=False))
+        t = self._dealt([('K', '♣'), ('7', '♦')])
+        t.execute_action("P", "stand")
+        self.assertEqual(t.view_for("P")["dealerHand"]["cards"], ["K♣", "7♦"])
+
+    def test_count_does_not_give_the_hole_card_away(self):
+        low = self._dealt([('9', '♣'), ('5', '♦')]).view_for("P")["cardCounting"]
+        high = self._dealt([('9', '♣'), ('K', '♦')]).view_for("P")["cardCounting"]
+        self.assertEqual(low, high)
+
+    def test_hints_and_mistakes_are_the_players_own(self):
+        t = self._dealt([('K', '♣'), ('7', '♦')])
+        self.assertIsNotNone(t.view_for("P")["learnerPanel"])
+        self.assertIsNone(t.view_for("Q")["learnerPanel"])
+        t.execute_action("P", "stand")                     # 16 v 10: may cost EV
+        t.round_mistakes = [{"username": "P"}, {"username": "Q"}]
+        self.assertEqual(t.view_for("Q")["roundMistakes"], [{"username": "Q"}])
+
+
+class TestRoomClock(unittest.TestCase):
+    """rooms.Room with a fake clock: nothing here waits."""
+
+    def _room(self, *names, dealer=(('K', '♣'), ('7', '♦')), bots=()):
+        from rooms import Room
+        self.over = []
+        t = Table()
+        t.bot_names = list(bots)
+        for i, name in enumerate(names):
+            t.add_player(name, [i + 1], 100, 0, 0, current_balance=5000)
+        hands = [('10', '♠')] * len(names) + [dealer[0]] + [('6', '♥')] * len(names) + [dealer[1]]
+        _stack(t, hands)
+        room = Room("TEST00", t, 0, on_round_over=lambda r: self.over.append(r.code))
+        for name in names:
+            room.join("sid-" + name, name)
+        t.deal_initial()
+        room.advance(0)
+        return room, t
+
+    def test_a_player_who_does_nothing_is_stood(self):
+        room, t = self._room("A", "B")
+        self.assertEqual(room.seconds_left(0), 30)
+        self.assertFalse(room.advance(30))                 # still inside the grace
+        self.assertTrue(room.advance(31.6))
+        self.assertEqual(t.view_for("B")["seats"][1]["isActiveTurn"], True)
+        self.assertEqual(room.seconds_left(31.6), 30)      # B gets a full turn
+        self.assertEqual(t.seats[0].hands[0].total(), 16)
+        self.assertEqual(getattr(t.seats[0].hands[0], "pending_mistakes", []), [])
+        room.advance(70)
+        self.assertEqual((t.game_state, self.over), ("game_over", ["TEST00"]))
+
+    def test_acting_restarts_the_clock(self):
+        room, t = self._room("A")
+        _stack(t, [('2', '♠')])
+        t.execute_action("A", "hit")
+        room.advance(25)
+        self.assertEqual(room.seconds_left(25), 30)
+
+    def test_insurance_times_out_as_no(self):
+        room, t = self._room("A", "B", dealer=(('A', '♣'), ('7', '♦')))
+        t.buy_insurance(1, True)
+        room.advance(5)
+        self.assertEqual(room.seconds_left(5), 25)         # one clock for the phase
+        room.advance(32)
+        self.assertEqual(t.game_state, "playing")
+        self.assertEqual(t.insurance_responses, {"1": True, "2": False})
+
+    def test_closing_the_tab_does_not_hang_the_table(self):
+        room, t = self._room("A", "B")
+        room.disconnect("sid-A", 1)
+        room.advance(10)
+        self.assertTrue(t.to_json()["seats"][0]["isActiveTurn"])   # may come back
+        self.assertEqual(room.view("B", 10)["awayPlayers"], ["A"])
+        room.advance(21.5)
+        self.assertTrue(t.to_json()["seats"][1]["isActiveTurn"])
+        t.execute_action("B", "stand")
+        room.advance(22)
+        self.assertEqual(t.game_state, "game_over")
+        t.reset_round()
+        room.advance(23)
+        self.assertEqual(room.seated_humans(), ["B"])
+
+    def test_reconnecting_in_time_keeps_the_seat(self):
+        room, t = self._room("A")
+        room.disconnect("sid-A", 1)
+        room.join("sid-A2", "A")
+        room.advance(25)
+        self.assertTrue(t.to_json()["seats"][0]["isActiveTurn"])
+
+    def test_second_tab_keeps_the_player_present(self):
+        room, t = self._room("A")
+        room.join("sid-A2", "A")
+        room.disconnect("sid-A", 1)
+        self.assertEqual(room.away, {})
+
+    def test_leaving_mid_hand_settles_at_once(self):
+        room, t = self._room("A")
+        room.leave("A")
+        room.advance(1)
+        self.assertEqual((t.game_state, self.over, room.seated_humans()),
+                         ("betting", ["TEST00"], []))
+
+    def test_empty_room_becomes_idle(self):
+        room, t = self._room("A")
+        room.disconnect("sid-A", 1)
+        room.advance(30)
+        self.assertFalse(room.is_idle(30))
+        self.assertTrue(room.is_idle(700))
+
+
+class TestAuthPieces(unittest.TestCase):
+
+    def test_tokens(self):
+        from auth import Sessions
+        s = Sessions("k" * 32)
+        token = s.issue(7)
+        self.assertEqual(s.user_id(token), 7)
+        for bad in (None, "", 7, token[:-1], token + "x", Sessions("other").issue(7)):
+            self.assertIsNone(s.user_id(bad))
+        with patch("auth.SESSION_MAX_AGE", -1):
+            self.assertIsNone(s.user_id(token))
+
+    def test_login_codes_work_once(self):
+        from auth import OneTimeCodes
+        codes = OneTimeCodes()
+        code = codes.create(7)
+        self.assertEqual((codes.redeem(code), codes.redeem(code), codes.redeem(None)), (7, None, None))
+        with patch.object(OneTimeCodes, "TTL", -1):
+            self.assertIsNone(codes.redeem(codes.create(7)))
+
+    def test_rate_limiter(self):
+        from auth import RateLimiter
+        r = RateLimiter(per_minute=60, burst=3)
+        self.assertEqual([r.allow("a", 0) for _ in range(4)], [True, True, True, False])
+        self.assertTrue(r.allow("b", 0))
+        self.assertEqual([r.allow("a", 1), r.allow("a", 1)], [True, False])
+
+    def test_placeholder_keys_are_never_used(self):
+        from auth import signing_key
+        with patch("builtins.print"):
+            for bad in (None, "", "replace_me", "dev_secret_change_me"):
+                self.assertEqual(len(signing_key(bad)), 64)
+        self.assertEqual(signing_key("real"), "real")
+
+
+class TestServer(unittest.TestCase):
+    """Real REST and socket calls against app.py with an in-memory database."""
+
+    def setUp(self):
+        self.app = _import_app()
+        if self.app is None:
+            self.skipTest("app.py (web deps) unavailable")
+        app = self.app
+        # The tests drive the clock themselves.
+        ticker = patch.object(app, "_start_ticker")
+        ticker.start()
+        self.addCleanup(ticker.stop)
+        self.ctx = app.app.app_context()
+        self.ctx.push()
+        self.addCleanup(self.ctx.pop)
+        app.db.drop_all()
+        app.db.create_all()
+        app.ACTIVE_ROOMS.clear()
+        app.CONNECTIONS.clear()
+        for limit in (app.login_limit, app.register_limit, app.event_limit, app.new_room_limit):
+            limit._buckets.clear()
+        self.http = app.app.test_client()
+
+    def _user(self, name, balance=5000):
+        app = self.app
+        user = app.User(username=name, password_hash="x", balance=balance)
+        app.db.session.add(user)
+        app.db.session.flush()
+        app.db.session.add(app.PlayerStats(user_id=user.id))
+        app.db.session.commit()
+        return app.sessions.issue(user.id)
+
+    def _socket(self, token):
+        return self.app.socketio.test_client(self.app.app, auth={"token": token})
+
+    def _get(self, path, token):
+        return self.http.get(path, headers={"Authorization": f"Bearer {token}"})
+
+    @staticmethod
+    def _last(sock, event):
+        found = [m["args"][0] for m in sock.get_received() if m["name"] == event]
+        return found[-1] if found else None
+
+    def _table(self, sock, **options):
+        sock.emit("create_room", {"solo": True, **options})
+        code = self._last(sock, "room_created")["room"]
+        return code, self.app.ACTIVE_ROOMS[code]
+
+    def _sit(self, sock, code, seats=(1,), bet=100):
+        sock.emit("sit_player", {"room": code, "seats": list(seats), "main_bet": bet})
+
+    def _balance(self, name):
+        self.app.db.session.expire_all()
+        return self.app.User.query.filter_by(username=name).first().balance
+
+    # -- accounts ----------------------------------------------------
+
+    def test_register_login_and_use_the_session(self):
+        creds = {"username": "New Player", "password": "test-only-pass"}
+        self.assertEqual(self.http.post("/api/register", json=creds).status_code, 201)
+        again = {**creds, "username": "new player"}
+        self.assertEqual(self.http.post("/api/register", json=again).status_code, 400)
+        body = self.http.post("/api/login", json=creds).get_json()
+        me = self._get("/api/me", body["token"]).get_json()
+        self.assertEqual(me, {"username": "New Player", "balance": 5000})
+
+    def test_bad_registrations(self):
+        for name, pw in (("ab", "long-enough"), ("ok name", "short"), ("ok name", "x" * 73),
+                         ("a@b.com", "long-enough"), ("monte", "long-enough"), (5, None)):
+            self.app.register_limit._buckets.clear()
+            r = self.http.post("/api/register", json={"username": name, "password": pw})
+            self.assertEqual(r.status_code, 400, (name, pw))
+        self.assertEqual(self.http.post("/api/login", data="junk").status_code, 401)
+
+    def test_rest_needs_a_session(self):
+        for path in ("/api/me", "/api/me/stats", "/api/me/settings"):
+            self.assertEqual(self.http.get(path).status_code, 401)
+            self.assertEqual(self._get(path, "forged").status_code, 401)
+        self.assertEqual(self.http.post("/api/account/rename",
+                                        json={"username": "A", "new_username": "Bob"}).status_code, 401)
+
+    def test_login_attempts_are_limited(self):
+        codes = [self.http.post("/api/login", json={"username": "x", "password": "y"}).status_code
+                 for _ in range(12)]
+        self.assertEqual((codes[0], codes[-1]), (401, 429))
+
+    def test_other_sites_are_not_allowed(self):
+        r = self.http.get("/api/auth/config", headers={"Origin": "https://evil.example"})
+        self.assertNotIn("Access-Control-Allow-Origin", r.headers)
+        ok = self.app.ALLOWED_ORIGINS[0]
+        r = self.http.get("/api/auth/config", headers={"Origin": ok})
+        self.assertEqual(r.headers["Access-Control-Allow-Origin"], ok)
+
+    def test_discord_callback_needs_our_state(self):
+        r = self.http.get("/api/auth/discord/callback?code=abc&state=guess")
+        self.assertIn("auth_error=discord_denied", r.headers["Location"])
+
+    # -- sockets -----------------------------------------------------
+
+    def test_socket_needs_a_session(self):
+        self.assertFalse(self._socket("forged").is_connected())
+        self.assertFalse(self.app.socketio.test_client(self.app.app).is_connected())
+
+    def test_cannot_play_as_someone_else(self):
+        a, b = self._socket(self._user("Ann")), self._socket(self._user("Bob"))
+        code, room = self._table(a, solo=False)
+        self._sit(a, code)
+        b.emit("submit_action", {"room": code, "username": "Ann", "action": "stand"})
+        self.assertIn("not at that table", self._last(b, "error")["message"])
+        b.emit("join_room", {"room": code})
+        for event in ("execute_deal", "clear_round", "submit_action"):
+            b.emit(event, {"room": code, "username": "Ann", "action": "stand"})
+            self.assertIn("seat", self._last(b, "error")["message"])
+        b.emit("leave_table", {"room": code, "username": "Ann"})
+        b.emit("sit_player", {"room": code, "username": "Ann", "seats": [2], "main_bet": 50})
+        self.assertEqual([s.player.name for s in room.table.seats[:2]], ["Ann", "Bob"])
+
+    def test_cannot_answer_insurance_for_another_seat(self):
+        a, b = self._socket(self._user("Ann")), self._socket(self._user("Bob"))
+        code, room = self._table(a, solo=False)
+        b.emit("join_room", {"room": code})
+        self._sit(a, code, [1])
+        self._sit(b, code, [2])
+        _stack(room.table, [('9', '♠'), ('9', '♥'), ('A', '♠'), ('8', '♠'), ('8', '♥'), ('5', '♠')])
+        a.emit("execute_deal", {"room": code})
+        b.emit("buy_insurance", {"room": code, "seat_number": 1, "wants_insurance": True})
+        self.assertEqual(room.table.insurance_responses, {})
+
+    def test_full_round_pays_and_records_the_right_account(self):
+        token = self._user("Ann")
+        a = self._socket(token)
+        code, room = self._table(a)
+        self._sit(a, code)
+        _stack(room.table, [('10', '♠'), ('10', '♣'), ('9', '♠'), ('7', '♣')])
+        a.emit("execute_deal", {"room": code})
+        state = self._last(a, "state_update")
+        self.assertEqual(state["dealerHand"]["cards"], ["10♣", "?"])
+        self.assertTrue(28 <= state["turnSecondsLeft"] <= 30)
+        a.emit("submit_action", {"room": code, "action": "stand"})
+        self.assertEqual(self._balance("Ann"), 5100)
+        self.assertEqual(self._get("/api/me/stats", token).get_json()["hands_won"], 1)
+
+    def test_leaving_mid_hand_settles_the_bet(self):
+        a = self._socket(self._user("Ann"))
+        code, room = self._table(a)
+        self._sit(a, code)
+        _stack(room.table, [('10', '♠'), ('10', '♣'), ('8', '♠'), ('9', '♣')])
+        a.emit("execute_deal", {"room": code})
+        a.emit("leave_room", {"room": code})
+        self.assertEqual((self._balance("Ann"), room.members, room.seated_humans()), (4900, {}, []))
+        self.assertEqual(self._last(a, "profile"), {"username": "Ann", "balance": 4900})
+
+    def test_one_table_at_a_time(self):
+        a = self._socket(self._user("Ann"))
+        first, room1 = self._table(a)
+        self._sit(a, first)
+        second, room2 = self._table(a)
+        self._sit(a, second)
+        self.assertEqual((room1.seated_humans(), room2.seated_humans()), ([], ["Ann"]))
+
+    def test_rename_waits_until_you_stand_up(self):
+        token = self._user("Ann")
+        a = self._socket(token)
+        code, room = self._table(a)
+        self._sit(a, code)
+        rename = lambda new: self.http.post("/api/account/rename", json={"new_username": new},
+                                            headers={"Authorization": f"Bearer {token}"}).status_code
+        self.assertEqual(rename("Annie"), 409)
+        a.emit("leave_table", {"room": code})
+        self.assertEqual((rename("Monte"), rename("Annie")), (409, 200))
+        self._sit(a, code)                                 # same socket, new name
+        self.assertEqual(room.seated_humans(), ["Annie"])
+
+    def test_reload_works_without_a_seat_and_only_raises(self):
+        poor, rich = self._socket(self._user("Poor", 0)), self._socket(self._user("Rich", 9000))
+        for sock in (poor, rich):
+            sock.emit("reload_bankroll", {})
+        self.assertEqual((self._balance("Poor"), self._balance("Rich")), (5000, 9000))
+
+    def test_malformed_events_are_harmless(self):
+        a = self._socket(self._user("Ann"))
+        code, room = self._table(a, settings="junk", bots="many", room_name=5)
+        junk = (None, [], "x", {"room": 5}, {"room": code, "seats": 7, "main_bet": {}},
+                {"room": code, "cut": "nan", "action": ["hit"], "seat_number": "x"})
+        for event in ("create_room", "join_room", "sit_player", "execute_deal", "submit_action",
+                      "buy_insurance", "clear_round", "leave_table", "reload_bankroll", "leave_room"):
+            self.app.event_limit._buckets.clear()
+            for payload in junk:
+                a.emit(event, payload)
+        self.assertTrue(a.is_connected())
+        self.assertEqual(self._balance("Ann"), 5000)
+
+    def test_event_flood_is_limited(self):
+        a = self._socket(self._user("Ann"))
+        for _ in range(60):
+            a.emit("reload_bankroll", {})
+        self.assertIn("Too fast", self._last(a, "error")["message"])
+
+    # -- saving and restarts -----------------------------------------
+
+    def _restart(self, code, room):
+        self.app._tick(room, room.saved_at + 10 if room.saved_at > 0 else 10 ** 9)
+        self.app.ACTIVE_ROOMS.clear()
+        return self.app._open_room(code)
+
+    def _mid_round(self):
+        a = self._socket(self._user("Ann"))
+        code, room = self._table(a)
+        self._sit(a, code)
+        _stack(room.table, [('10', '♠'), ('10', '♣'), ('8', '♠'), ('9', '♣')])
+        a.emit("execute_deal", {"room": code})
+        return a, code, room
+
+    def test_round_survives_a_restart(self):
+        a, code, room = self._mid_round()
+        with patch.object(room, "advance", return_value=False):
+            again = self._restart(code, room)
+        self.assertIsNot(again, room)
+        self.assertEqual(again.table.game_state, "playing")
+        a.emit("join_room", {"room": code})
+        a.emit("submit_action", {"room": code, "action": "stand"})
+        self.assertEqual(self._balance("Ann"), 4900)
+
+    def test_round_is_void_if_the_balance_moved_on(self):
+        a, code, room = self._mid_round()
+        user = self.app.User.query.filter_by(username="Ann").first()
+        user.balance = 7000
+        self.app.db.session.commit()
+        with patch.object(room, "advance", return_value=False):
+            again = self._restart(code, room)
+        self.assertEqual((again.table.game_state, again.seated_humans()), ("betting", []))
+        self.assertEqual(self._balance("Ann"), 7000)
+
+    def test_idle_room_is_dropped_and_can_be_reopened(self):
+        a = self._socket(self._user("Ann"))
+        code, room = self._table(a)
+        a.disconnect()
+        now = room.empty_since
+        self.app._tick(room, now + 1)
+        self.assertIn(code, self.app.ACTIVE_ROOMS)
+        self.app._tick(room, now + 700)
+        self.assertNotIn(code, self.app.ACTIVE_ROOMS)
+        self.assertIsNotNone(self.app._open_room(code))
 
 
 if __name__ == '__main__':
