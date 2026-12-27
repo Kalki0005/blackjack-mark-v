@@ -869,7 +869,7 @@ body {
 .assess-grade { font-size: 11px; font-weight: 800; letter-spacing: 0.2em; text-transform: uppercase; }
 
 .assess-kpis {
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px;
   margin: 14px 0 10px;
 }
 .assess-kpi {

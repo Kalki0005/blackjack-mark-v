@@ -36,6 +36,9 @@ for whatever rules you are playing, and a chess.com-style post-game review.
 - Fold the useful probes from `review_harness/` into the test suite.
 
 ### Phase 2 — Strategy solver  *(Engine stream; the core of the learning claim)*
+> **Built on `claude/strategy-solver`**, awaiting merge, with the peek-on-10 toggle. Surrender,
+> resplit aces and other BJ payouts are in the solver but not yet playable at the table.
+
 - Replace the hand-typed tables with a **computed, rule-aware solver** (EV by dynamic
   programming over deck composition) for any rule set: decks, S17/H17, peek vs no-peek,
   DAS, resplit aces, surrender, BJ payout.

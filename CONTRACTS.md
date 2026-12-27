@@ -70,13 +70,17 @@ The single source of truth the frontend renders. Shape:
                           mistakes_history:[mistake]} },
   learnerPanel: null | { suggestion, activeSeat, activePlayer, reasoning,
                          bustIfHit, winIfStand:{win,lose,push},
-                         optimalPlay:{win,lose,push} },
+                         optimalPlay:{win,lose,push},   // the suggested play
+                         evPct:{<legal play>: % of bet} },
   cardCounting: { runningCount, trueCount, remainingCards },
   settings: <settings>,              // §5
   dealerHand: { cards:[str], total }
 }
 mistake = {player_total, dealer_upcard, user_action, recommended_action,
-           is_soft, is_pair, cards:[str], hand_outcome?, username?}
+           is_soft, is_pair, cards:[str], hand_outcome?, username?,
+           ev_loss, ev_best, ev_played,   // shares of the hand's bet
+           ev_cost, peek_on_ten}          // chips; these five absent on old records
+A play is a mistake only if it loses EV against the suggested one (exact cards).
 ```
 Card string = rank+suit, e.g. `"A♠"`, `"10♥"`. Suits: ♠♥♦♣.
 
@@ -91,12 +95,15 @@ uses `Table.public_view()`. Legacy snapshots without it restore with a fresh sho
 
 ## 5. Settings schema (`Table._normalize_settings`)
 ```
-{ numDecks:int, dealerHitsSoft17:bool, countVisibility:"always"|"hover"|"hidden",
+{ numDecks:int, dealerHitsSoft17:bool, peekOnTen:bool /* default false */,
+  countVisibility:"always"|"hover"|"hidden",
   showStrategyHints:bool, showBustProb:bool, showWinProb:bool,
   dealSpeed:"slow"|"normal"|"fast", audioEnabled:bool, tableTheme:str }
 ```
-Persisted per user (`UserSettings`); a room snapshots the host's at creation. **Frontend keeps
-`lib/strategy.js` in sync with `backend/strategy.py`.**
+Persisted per user (`UserSettings`); a room snapshots the host's at creation. 
+**Strategy has one source:** `backend/solver.py` computes the charts; `backend/build_charts.py`
+writes them to `backend/strategy_charts.json` and `frontend/src/lib/strategyCharts.js`. Never
+edit those two by hand: change the solver, rerun the script, run the tests.
 
 ## 6. Ruleset model — TARGET (Phase 2/5, not yet built)
 Variants become data, not forks. Classic must reproduce the *current* verified behavior
@@ -119,9 +126,10 @@ map onto hit/stand/double or new verbs — decide at build time, document here).
 
 ## 7. Invariants (QA guards these)
 - Money: bet deducted up front; win pays 2×, blackjack 2.5×, push 1×, double/split stake ×2.
-  Basic-strategy sim house edge ≈ 0.5% (6-deck S17/DAS/no-peek-on-10).
-- Peek on Ace (insurance resolves, dealer BJ ends round pre-action); **no peek on 10**
-  (doubles/splits lost to a late dealer BJ stay lost) — intentional, do not "fix".
+  Basic-strategy sim house edge ≈ 0.5% (6-deck S17/DAS/no-peek-on-10; solver: 0.506%).
+- Peek on Ace (insurance resolves, dealer BJ ends round pre-action); **no peek on 10
+  by default** (doubles/splits lost to a late dealer BJ stay lost) — intentional, do not "fix".
+  `peekOnTen: true` ends the round at the deal instead when a ten-up dealer has BJ.
 - Split aces: one card each, auto-stand, 21 is **not** blackjack (pays 1:1).
 - Blackjack only on the initial 2 cards, never after split.
 - Shoe: cut card at ~75% penetration (72–78% dealt, any deck count). A round only starts

@@ -1,56 +1,32 @@
-// Exact JS port of backend/strategy.py — used for the Learning Hub chart,
-// the move-trainer quiz and the assessment explanations. Keys are the
-// dealer's value (A = 11). Values: 'hit' | 'stand' | 'double' | 'split'.
+// Strategy for the Learning Hub, the move trainer and the post-game review.
+// The charts are GENERATED from the backend solver (backend/build_charts.py),
+// one per rule set, so what we teach always matches the table being played.
+import { CHARTS } from './strategyCharts.js'
 
+// Dealer value (A = 11).
 export const DEALER_KEYS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
 
-export const PAIR_STRATEGY = {
-  'A':  { 2:'split',3:'split',4:'split',5:'split',6:'split',7:'split',8:'split',9:'split',10:'split',11:'split' },
-  '9':  { 2:'split',3:'split',4:'split',5:'split',6:'split',7:'stand',8:'split',9:'split',10:'stand',11:'stand' },
-  '8':  { 2:'split',3:'split',4:'split',5:'split',6:'split',7:'split',8:'split',9:'split',10:'split',11:'split' },
-  '7':  { 2:'split',3:'split',4:'split',5:'split',6:'split',7:'split',8:'hit',9:'hit',10:'hit',11:'hit' },
-  '6':  { 2:'split',3:'split',4:'split',5:'split',6:'split',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  '5':  { 2:'double',3:'double',4:'double',5:'double',6:'double',7:'double',8:'double',9:'double',10:'hit',11:'hit' },
-  '4':  { 2:'hit',3:'hit',4:'hit',5:'split',6:'split',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  '3':  { 2:'split',3:'split',4:'split',5:'split',6:'split',7:'split',8:'hit',9:'hit',10:'hit',11:'hit' },
-  '2':  { 2:'split',3:'split',4:'split',5:'split',6:'split',7:'split',8:'hit',9:'hit',10:'hit',11:'hit' },
-  '10': { 2:'stand',3:'stand',4:'stand',5:'stand',6:'stand',7:'stand',8:'stand',9:'stand',10:'stand',11:'stand' },
+const CHART_DECKS = [1, 2, 4, 6, 8]
+const MOVES = { H: 'hit', S: 'stand', P: 'split', D: 'double', d: 'double' }
+
+/** The chart for a table's settings: { hard, soft, pairs, houseEdgePct }. */
+export function chartFor(settings = {}) {
+  const want = settings.numDecks || 6
+  const decks = CHART_DECKS.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a))
+  return CHARTS[`${decks}-${settings.dealerHitsSoft17 ? 'H17' : 'S17'}-${settings.peekOnTen ? 'peek' : 'nopeek'}`]
 }
 
-export const SOFT_STRATEGY = {
-  20: { 2:'stand',3:'stand',4:'stand',5:'stand',6:'stand',7:'stand',8:'stand',9:'stand',10:'stand',11:'stand' },
-  19: { 2:'stand',3:'stand',4:'stand',5:'stand',6:'double',7:'stand',8:'stand',9:'stand',10:'stand',11:'stand' },
-  18: { 2:'double',3:'double',4:'double',5:'double',6:'double',7:'stand',8:'stand',9:'hit',10:'hit',11:'hit' },
-  17: { 2:'hit',3:'double',4:'double',5:'double',6:'double',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  16: { 2:'hit',3:'hit',4:'double',5:'double',6:'double',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  15: { 2:'hit',3:'hit',4:'double',5:'double',6:'double',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  14: { 2:'hit',3:'hit',4:'hit',5:'double',6:'double',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  13: { 2:'hit',3:'hit',4:'hit',5:'double',6:'double',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-}
+/** One chart cell as a move name. kind: 'hard' | 'soft' | 'pairs'. */
+export const chartMove = (chart, kind, row, dealerVal) => MOVES[chart[kind][row][dealerVal - 2]]
 
-export const HARD_STRATEGY = {
-  17: { 2:'stand',3:'stand',4:'stand',5:'stand',6:'stand',7:'stand',8:'stand',9:'stand',10:'stand',11:'stand' },
-  16: { 2:'stand',3:'stand',4:'stand',5:'stand',6:'stand',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  15: { 2:'stand',3:'stand',4:'stand',5:'stand',6:'stand',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  14: { 2:'stand',3:'stand',4:'stand',5:'stand',6:'stand',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  13: { 2:'stand',3:'stand',4:'stand',5:'stand',6:'stand',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  12: { 2:'hit',3:'hit',4:'stand',5:'stand',6:'stand',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  11: { 2:'double',3:'double',4:'double',5:'double',6:'double',7:'double',8:'double',9:'double',10:'double',11:'hit' },
-  10: { 2:'double',3:'double',4:'double',5:'double',6:'double',7:'double',8:'double',9:'double',10:'hit',11:'hit' },
-  9:  { 2:'hit',3:'double',4:'double',5:'double',6:'double',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  8:  { 2:'hit',3:'hit',4:'hit',5:'hit',6:'hit',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-}
-
-// Mirrors strategy.py exactly: pairs → soft table → hard table.
-export function bestMove({ total, isSoft = false, isPair = false, pairRank = null }, dealerVal) {
+export function bestMove({ total, isSoft = false, isPair = false, pairRank = null }, dealerVal, settings = {}) {
+  const chart = chartFor(settings)
   if (isPair && pairRank) {
-    let rank = ['J', 'Q', 'K'].includes(pairRank) ? '10' : pairRank
-    if (PAIR_STRATEGY[rank]) return PAIR_STRATEGY[rank][dealerVal] || 'hit'
+    const rank = ['J', 'Q', 'K'].includes(pairRank) ? '10' : pairRank
+    return chartMove(chart, 'pairs', rank, dealerVal)
   }
-  if (isSoft) return (SOFT_STRATEGY[total] || {})[dealerVal] || 'hit'
-  if (total >= 17) return 'stand'
-  if (total <= 8) return 'hit'
-  return (HARD_STRATEGY[total] || {})[dealerVal] || 'hit'
+  if (total >= 21) return 'stand'
+  return chartMove(chart, isSoft ? 'soft' : 'hard', total, dealerVal)
 }
 
 // Card-string helpers ('K♥', '10♠', 'A♦' …)
@@ -77,9 +53,19 @@ export const DEALER_BUST_PCT = {
 
 // ── Severity + explanation for the assessment review ───────────────────────
 // m: { player_total, dealer_upcard, user_action, recommended_action,
-//      is_soft?, is_pair?, cards?, hand_outcome? }
+//      is_soft?, is_pair?, cards?, hand_outcome?,
+//      ev_loss?, ev_best?, ev_played?, ev_cost?, peek_on_ten? }
+
+// Severity by expected cost: the share of the bet the play gives away on
+// average. Records saved before the solver have no ev_loss and fall back to
+// the old rules of thumb below.
+const EV_BLUNDER = 0.10
+const EV_MISTAKE = 0.02
 
 export function classifyMistake(m) {
+  if (typeof m.ev_loss === 'number') {
+    return m.ev_loss >= EV_BLUNDER ? 'blunder' : m.ev_loss >= EV_MISTAKE ? 'mistake' : 'inaccuracy'
+  }
   const t = m.player_total
   const soft = !!m.is_soft
   const up = upcardValue(m.dealer_upcard)
@@ -125,11 +111,21 @@ export function explainMistake(m) {
   const up = upcardValue(m.dealer_upcard)
   const upLbl = upcardLabel(m.dealer_upcard)
   const you = m.user_action, best = m.recommended_action
-  const bust = BUST_IF_HIT[t]
+  const bust = soft ? null : BUST_IF_HIT[t] // one card can't bust a soft hand
   const dBust = DEALER_BUST_PCT[up]
   const handName = `${soft ? 'soft' : 'hard'} ${t}`
   const seed = `${you}|${best}|${t}|${up}|${soft}`
   const P = (variants) => pickPhrase(seed, variants)
+
+  // Without the peek under a 10, extra bets are lost to a late blackjack.
+  const lateBlackjack = up === 10 && m.peek_on_ten === false
+  if (lateBlackjack && you === 'SPLIT' && m.cards && cardRank(m.cards[0]) === '8') return P([
+    `At a table where the dealer checks for blackjack under a 10, you split 8s here. This table doesn't check, so when the dealer turns over an Ace you lose both bets instead of one. That is enough to make ${best.toLowerCase()} the cheaper play.`,
+    `"Always split 8s" assumes the dealer peeks. Here a hidden blackjack takes the second bet too, so against a 10 it costs less to ${best.toLowerCase()} the 16.`,
+  ])
+  if (lateBlackjack && you === 'DOUBLE' && t === 11) return P([
+    `11 vs 10 is a double when the dealer peeks. This table doesn't, so a hidden blackjack takes the doubled bet as well. Hitting keeps the same draw with less at risk.`,
+  ])
 
   if (best === 'SPLIT') {
     const r = m.cards ? cardRank(m.cards[0]) : null
@@ -138,8 +134,8 @@ export function explainMistake(m) {
       `Two Aces together are a clumsy 12; apart, each is the best starting card in the game. There is no upcard that makes keeping them right.`,
     ])
     if (r === '8') return P([
-      `16 is the worst total in blackjack. Splitting the 8s turns one terrible hand into two playable hands that each start from 8. Always split 8s.`,
-      `Nothing good ever happens to a 16. Two hands from 8 lose less (and win more) than one doomed hand from 16 — split 8s, always, everywhere.`,
+      `16 is the worst total in blackjack. Splitting the 8s turns one terrible hand into two playable hands that each start from 8. Against a ${upLbl}, that costs you less.`,
+      `Nothing good ever happens to a 16. Two hands from 8 lose less (and win more) than one doomed hand from 16 — so split them against a ${upLbl}.`,
     ])
     return P([
       `This pair plays better as two hands against a dealer ${upLbl}. Keeping it as ${handName} throws away the value the split creates.`,

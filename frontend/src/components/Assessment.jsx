@@ -26,6 +26,8 @@ function AccuracyRing({ pct }) {
 
 const ACTION_COLOR = { HIT: '#5be39a', STAND: '#ff8585', DOUBLE: '#f5b042', SPLIT: '#7fb2ff' }
 
+const fmtEv = (ev) => `${ev >= 0 ? '+' : '−'}${Math.abs(ev * 100).toFixed(1)}%`
+
 export function MistakeCard({ m, index }) {
   const [open, setOpen] = useState(index === 0)
   const sev = SEVERITY_META[classifyMistake(m)]
@@ -74,6 +76,13 @@ export function MistakeCard({ m, index }) {
             </div>
           </div>
           <p className="assess-why">{explainMistake(m)}</p>
+          {typeof m.ev_loss === 'number' && (
+            <p className="assess-why">
+              Average cost: <b style={{ color: sev.color }}>{(m.ev_loss * 100).toFixed(1)}% of the bet</b>
+              {m.ev_cost >= 0.01 && <> (about ${m.ev_cost.toFixed(2)} here)</>}.
+              {' '}{m.recommended_action} averages {fmtEv(m.ev_best)}, {m.user_action} averages {fmtEv(m.ev_played)}.
+            </p>
+          )}
           {won && (
             <p className="assess-luck">
               This hand won anyway — that's variance, not strategy. Over thousands of hands this play costs you money.
@@ -102,6 +111,7 @@ export function AssessmentOverlay({ review, mode = 'exit', onClose, closeLabel }
   // Weighted accuracy over hands played (a blunder hurts more than an inaccuracy).
   const penalty = counts.blunder * 1 + counts.mistake * 0.6 + counts.inaccuracy * 0.25
   const accuracy = hands > 0 ? Math.max(0, ((hands - penalty) / hands) * 100) : 100
+  const evCost = mistakes.reduce((sum, m) => sum + (m.ev_cost || 0), 0)
   const lucky = mistakes.filter(m => m.hand_outcome === 'WIN' || m.hand_outcome === 'BLACKJACK').length
 
   return (
@@ -131,6 +141,10 @@ export function AssessmentOverlay({ review, mode = 'exit', onClose, closeLabel }
             </span>
             <span className="assess-kpi-lbl">Net</span>
           </div>
+          <div className="assess-kpi" title="What your mistakes cost on average, whatever the cards did">
+            <span className="assess-kpi-val" style={{ color: evCost > 0 ? '#fbbf24' : '#5be39a' }}>${evCost.toFixed(evCost >= 100 ? 0 : 2)}</span>
+            <span className="assess-kpi-lbl">Cost of mistakes</span>
+          </div>
         </div>
 
         {/* Severity summary */}
@@ -139,7 +153,7 @@ export function AssessmentOverlay({ review, mode = 'exit', onClose, closeLabel }
             <div key={k} className="assess-sev-chip" style={{ borderColor: SEVERITY_META[k].border, opacity: counts[k] ? 1 : 0.35 }}>
               <span className="assess-sev-icon" style={{ color: SEVERITY_META[k].color, borderColor: SEVERITY_META[k].border }}>{SEVERITY_META[k].icon}</span>
               <b style={{ color: SEVERITY_META[k].color }}>{counts[k]}</b>
-              <span>{SEVERITY_META[k].label}{counts[k] === 1 ? '' : 's'}</span>
+              <span>{counts[k] === 1 ? SEVERITY_META[k].label : { blunder: 'Blunders', mistake: 'Mistakes', inaccuracy: 'Inaccuracies' }[k]}</span>
             </div>
           ))}
           {lucky > 0 && (

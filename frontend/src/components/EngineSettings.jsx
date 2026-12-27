@@ -5,6 +5,7 @@ const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 const DEFAULT_SETTINGS = {
   numDecks: 6,
   dealerHitsSoft17: false,
+  peekOnTen: false,
   countVisibility: 'always',
   showStrategyHints: true,
   showBustProb: true,
@@ -115,6 +116,9 @@ export function EngineSettings({ userProfile, onBack }) {
           </Row>
           <Row label="Dealer hits soft 17" desc="The nastier Vegas rule — adds ~0.2% to the house edge.">
             <Toggle on={!!settings.dealerHitsSoft17} onChange={v => save('dealerHitsSoft17', v)} />
+          </Row>
+          <Row label="Dealer checks for blackjack under a 10" desc="On: the standard casino rule — always split 8s, double 11 vs 10. Off: a late dealer blackjack also takes split and doubled bets (~0.1% more house edge). The charts and reviews follow this switch.">
+            <Toggle on={!!settings.peekOnTen} onChange={v => save('peekOnTen', v)} />
           </Row>
           <Row label="Table theme" desc="Felt colour and matching studio ambiance.">
             <div className="pg-themes">

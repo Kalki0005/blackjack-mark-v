@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { PlayingCard } from './casino/PlayingCard'
 import {
-  DEALER_KEYS, PAIR_STRATEGY, SOFT_STRATEGY, HARD_STRATEGY,
-  bestMove, DEALER_BUST_PCT,
+  DEALER_KEYS, chartFor, chartMove, bestMove, DEALER_BUST_PCT,
 } from '../lib/strategy'
 
 // ─── shared bits ─────────────────────────────────────────────────────────────
@@ -177,13 +176,13 @@ const OPTIONS = [
   {
     key: 'double', name: 'Double Down', color: MOVE_META.double.color,
     what: 'Double your bet, receive exactly one more card, then stand automatically. Only allowed on your first two cards.',
-    when: 'You are a clear favourite: 11 vs anything but an Ace, 10 vs 2–9, 9 or soft 15–18 vs dealer bust cards.',
+    when: 'You are a clear favourite: 10 or 11 vs 2–9, and 9 or soft 13–18 vs some dealer bust cards.',
     demo: { cards: ['6♠', '5♥'], up: '6♦', verdict: '11 vs 6 — double. Any ten makes 21 while the dealer is at their weakest.' },
   },
   {
     key: 'split', name: 'Split', color: MOVE_META.split.color,
     what: 'A pair can be split into two hands, each getting a new second card — and a second bet equal to your first.',
-    when: 'Always with A-A and 8-8. Other pairs depend on the upcard (see the Strategy section). Never with 10s or 5s.',
+    when: 'Always with A-A, and 8-8 against almost everything. Other pairs depend on the upcard (see the Strategy section). Never with 10s or 5s.',
     demo: { cards: ['8♠', '8♥'], up: '6♦', verdict: '8-8 = a terrible 16. Split into two hands starting from 8 each.' },
   },
 ]
@@ -372,36 +371,42 @@ function explainCell(kind, rowLabel, dealerVal, move) {
   }
   let extra = ''
   if (kind === 'pairs' && rowLabel === 'A,A') extra = ' Two Aces as one hand is a weak 12; split, and each Ace becomes the best starting card in the game.'
-  if (kind === 'pairs' && rowLabel === '8,8') extra = ' 16 is the worst total in blackjack — anything is better, always.'
+  if (kind === 'pairs' && rowLabel === '8,8') extra = move === 'split'
+    ? ' 16 is the worst total in blackjack, so two hands from 8 cost you less.'
+    : ' This table doesn\'t check for blackjack under a 10, so splitting risks a second bet against it.'
   if (kind === 'pairs' && rowLabel === '10,10') extra = ' A made 20 wins ~85% of resolved hands. Breaking it up is lighting money on fire.'
   if (kind === 'hard' && rowLabel === '16' && dealerVal >= 7) extra = ' Yes, you bust often — but standing wins ONLY when the dealer busts. Hitting simply loses less.'
   if (kind === 'soft') extra = ' You can\'t bust a soft hand with one card — that safety is what makes aggressive plays correct.'
   return base[move] + extra
 }
 
-function StrategyChart() {
+function StrategyChart({ settings }) {
   const [tab, setTab] = useState('hard')
   const [sel, setSel] = useState(null) // {rowLabel, dealerVal, move, kind}
 
-  const tables = useMemo(() => ({
+  const tables = useMemo(() => {
+    const chart = chartFor(settings)
+    const row = (kind, key) => DEALER_KEYS.map(d => chartMove(chart, kind, key, d))
+    return {
     hard: {
       label: 'Hard totals', rows: [
-        { label: '17+', cells: DEALER_KEYS.map(d => 'stand') },
-        ...[16, 15, 14, 13, 12, 11, 10, 9].map(t => ({ label: String(t), cells: DEALER_KEYS.map(d => HARD_STRATEGY[t][d]) })),
+        { label: '17+', cells: DEALER_KEYS.map(() => 'stand') },
+        ...[16, 15, 14, 13, 12, 11, 10, 9].map(t => ({ label: String(t), cells: row('hard', t) })),
         { label: '8−', cells: DEALER_KEYS.map(() => 'hit') },
       ],
     },
     soft: {
       label: 'Soft totals', rows: [20, 19, 18, 17, 16, 15, 14, 13].map(t => ({
-        label: `A,${t - 11}`, cells: DEALER_KEYS.map(d => SOFT_STRATEGY[t][d]),
+        label: `A,${t - 11}`, cells: row('soft', t),
       })),
     },
     pairs: {
       label: 'Pairs', rows: ['A', '10', '9', '8', '7', '6', '5', '4', '3', '2'].map(r => ({
-        label: `${r},${r}`, cells: DEALER_KEYS.map(d => PAIR_STRATEGY[r][d]),
+        label: `${r},${r}`, cells: row('pairs', r),
       })),
     },
-  }), [])
+    }
+  }, [settings])
 
   const t = tables[tab]
   return (
@@ -414,6 +419,7 @@ function StrategyChart() {
           ))}
         </div>
       </div>
+      <p className="lh-note mb-2">For your table settings: {rulesLabel(settings)}.</p>
       <div className="lh-legend">
         {Object.entries(MOVE_META).map(([k, m]) => (
           <span key={k} className="lh-legend-item"><span className="lh-legend-swatch" style={{ background: m.bg, color: m.color }}>{m.code}</span>{m.label}</span>
@@ -460,16 +466,36 @@ function StrategyChart() {
   )
 }
 
-const GOLDEN_RULES = [
-  ['Always split Aces & 8s', 'A-A is two shots at blackjack; 8-8 escapes the worst total in the game.'],
+// The 8s and 11 rules are read off the chart, so they hold for any table rules.
+const goldenRules = (settings) => {
+  const chart = chartFor(settings)
+  const splits8vs10 = chartMove(chart, 'pairs', '8', 10) === 'split'
+  const doubles11 = (d) => chartMove(chart, 'hard', 11, d) === 'double'
+  const hit11 = [10, 11].filter(d => !doubles11(d)).map(d => (d === 11 ? 'an Ace' : 'a 10'))
+  return [
+  splits8vs10
+    ? ['Always split Aces & 8s', 'Aces are two strong starts; 8-8 escapes the worst total in the game.']
+    : ['Split Aces always, 8s vs all but a 10', 'This table doesn\'t check under a 10, so a late blackjack would take both split bets.'],
   ['Never split 10s or 5s', 'A 20 is nearly unbeatable; two 5s are a hard 10 that wants to double.'],
-  ['Double 11 vs everything but an Ace', 'More tens in the shoe than anything else — strike while ahead.'],
-  ['12–16 vs dealer 2–6: stand', 'The dealer\'s bust cards. Don\'t bust first; they will, ~40% of the time.'],
+  hit11.length === 0
+    ? ['Always double 11', 'More tens in the shoe than anything else — strike while ahead.']
+    : [`Double 11 vs everything but ${hit11.join(' or ')}`, doubles11(10)
+      ? 'More tens in the shoe than anything else — strike while ahead.'
+      : 'This table doesn\'t check under a 10, so a late blackjack would take the doubled bet too.'],
+  ['12–16 vs dealer 2–6: stand', 'The dealer\'s bust cards. One exception: hit 12 vs 2 or 3.'],
   ['12–16 vs dealer 7–A: hit', 'The dealer makes 17+ too often. Your stiff hand must improve.'],
   ['Never take insurance', 'It\'s a disguised bad bet on the dealer\'s hole card. Decline, every time.'],
-]
+  ]
+}
 
-function generateQuiz() {
+/** "6 decks · dealer stands on soft 17 · no check under a 10" */
+const rulesLabel = (s) => [
+  `${s.numDecks || 6} deck${(s.numDecks || 6) === 1 ? '' : 's'}`,
+  `dealer ${s.dealerHitsSoft17 ? 'hits' : 'stands on'} soft 17`,
+  s.peekOnTen ? 'dealer checks under a 10' : 'no check under a 10',
+].join(' · ')
+
+function generateQuiz(settings) {
   const kind = ['hard', 'soft', 'pair'][Math.floor(Math.random() * 3)]
   let cards, total, isSoft = false, isPair = false, pairRank = null
   if (kind === 'pair') {
@@ -498,12 +524,12 @@ function generateQuiz() {
   }
   const dealerVal = DEALER_KEYS[Math.floor(Math.random() * DEALER_KEYS.length)]
   const up = `${dealerLabel(dealerVal) === 'A' ? 'A' : dealerLabel(dealerVal) === '10' ? ['10', 'J', 'Q', 'K'][Math.floor(Math.random() * 4)] : dealerLabel(dealerVal)}${randSuit()}`
-  const answer = bestMove({ total, isSoft, isPair, pairRank }, dealerVal)
+  const answer = bestMove({ total, isSoft, isPair, pairRank }, dealerVal, settings)
   return { cards, up, dealerVal, total, isSoft, isPair, pairRank, answer, kind }
 }
 
-function MoveTrainer() {
-  const [q, setQ] = useState(generateQuiz)
+function MoveTrainer({ settings }) {
+  const [q, setQ] = useState(() => generateQuiz(settings))
   const [picked, setPicked] = useState(null)
   const [streak, setStreak] = useState(0)
   const [best, setBest] = useState(0)
@@ -554,23 +580,24 @@ function MoveTrainer() {
             q.isPair ? `${q.pairRank},${q.pairRank}` : String(q.total), q.dealerVal, q.answer)}
         </div>
       )}
-      <button className="lh-btn lh-btn--gold w-full mt-3" onClick={() => { setQ(generateQuiz()); setPicked(null) }}>
+      <button className="lh-btn lh-btn--gold w-full mt-3" onClick={() => { setQ(generateQuiz(settings)); setPicked(null) }}>
         {picked ? 'Next hand →' : 'Skip hand'}
       </button>
     </Card>
   )
 }
 
-function StrategySection() {
+function StrategySection({ settings }) {
+  const edge = chartFor(settings).houseEdgePct
   return (
     <>
       <H2>Basic Strategy</H2>
-      <p className="lh-lead">For every hand you can hold against every dealer upcard, there is exactly one mathematically best move. Play it every time and the house edge drops to roughly <b className="text-white">0.5%</b> — the best odds on any casino floor. This chart drives the engine's recommendations: Learner mode and your post-game reviews grade you against it.</p>
-      <StrategyChart />
+      <p className="lh-lead">For every hand you can hold against every dealer upcard, there is exactly one mathematically best move. Play it every time and the house edge {edge > 0 ? <>drops to <b className="text-white">{edge.toFixed(2)}%</b></> : <>disappears: you are <b className="text-white">{Math.abs(edge).toFixed(2)}%</b> ahead</>} at your table settings. This chart is computed for those exact rules and drives the engine's recommendations: Learner mode and your post-game reviews grade you against it.</p>
+      <StrategyChart settings={settings} />
       <Card>
         <Kicker>The golden rules — memorize these first</Kicker>
         <div className="lh-rules-grid">
-          {GOLDEN_RULES.map(([rule, why]) => (
+          {goldenRules(settings).map(([rule, why]) => (
             <div key={rule} className="lh-rule">
               <div className="text-white font-bold text-[13px] mb-1">♠ {rule}</div>
               <div className="lh-dim text-[12px] leading-relaxed">{why}</div>
@@ -578,7 +605,7 @@ function StrategySection() {
           ))}
         </div>
       </Card>
-      <MoveTrainer />
+      <MoveTrainer settings={settings} />
     </>
   )
 }
@@ -748,12 +775,15 @@ function CountingSection() {
 
 // ─── SECTION: HOUSE RULES ────────────────────────────────────────────────────
 
-function RulesSection() {
+function RulesSection({ settings }) {
+  const peek = !!settings.peekOnTen
   const rules = [
     ['Decks', '6-deck shoe (configurable 1–8 in Engine Settings)', 'More decks = slightly worse player odds and a slower count.'],
     ['Blackjack pays', '3 : 2', 'The full, fair payout — many real casinos have degraded to 6:5. Never play 6:5.'],
-    ['Dealer', 'Stands on all 17s by default', 'Hit-soft-17 can be enabled in settings; it adds ~0.2% to the house edge.'],
-    ['Dealer peek', 'Peek on Ace · NO peek on 10', 'Ace up: insurance is offered and a dealer blackjack ends the round immediately — you never double or split into it. Ten up: NO check happens, so a double or split lost to a late-revealed blackjack stays lost. Same rule set as Stake / Evolution live tables, and intentional here.'],
+    ['Dealer', settings.dealerHitsSoft17 ? 'Hits soft 17' : 'Stands on all 17s', 'Set in Engine Settings. Hitting soft 17 adds ~0.2% to the house edge.'],
+    ['Dealer check', peek ? 'Checks under an Ace and a 10' : 'Checks under an Ace · NOT under a 10', peek
+      ? 'If the dealer has blackjack the round ends before you act, so you never double or split into one.'
+      : 'Ace up: a dealer blackjack ends the round before you act. Ten up: no check happens, so a double or split lost to a late blackjack stays lost. You can turn the check on in Engine Settings.'],
     ['Insurance', 'Offered on a dealer Ace, pays 2:1', 'Resolved before anyone plays their hand; see the Side Bets section for why to decline.'],
     ['Double down', 'Any first two cards, one card follows', 'No re-doubling. Doubling after split is allowed (except Aces).'],
     ['Splitting', 'Up to 4 hands per seat (3 splits)', 'Re-splitting non-Ace pairs (e.g. 10s, 8s) is allowed.'],
@@ -765,7 +795,7 @@ function RulesSection() {
   return (
     <>
       <H2>This Table's House Rules</H2>
-      <p className="lh-lead">Exactly how this room plays — including two deliberate rules that differ from the standard Vegas game. Know them before you bet.</p>
+      <p className="lh-lead">Exactly how this room plays — at your current Engine Settings. Know the rules before you bet.</p>
       <Card>
         <div className="lh-rulelist">
           {rules.map(([k, v, why]) => (
@@ -780,8 +810,11 @@ function RulesSection() {
         </div>
       </Card>
       <Card>
-        <Kicker>Why the 10 "no peek" matters to your strategy</Kicker>
-        <p className="lh-p mb-0">With an <b className="text-white">Ace up</b> you're protected: the blackjack check happens during insurance, before you invest another chip. With a <b className="text-white">10 up</b> there is no check — if you double or split and the dealer then flips an Ace, those extra bets lose with the rest. That's why basic strategy is naturally conservative against a 10 (no doubling 10 vs 10, no soft doubles), and your post-game review grades against exactly these rules.</p>
+        <Kicker>Why the check under a 10 matters to your strategy</Kicker>
+        <p className="lh-p mb-0">{peek
+          ? <>The dealer checks before you act, so a hidden blackjack can only ever cost your original bet. That makes the aggressive plays right: <b className="text-white">split 8s and double 11 against a 10</b>.</>
+          : <>With an <b className="text-white">Ace up</b> you're protected: the check happens before you invest another chip. With a <b className="text-white">10 up</b> there is none, so if the dealer turns over an Ace, your split and doubled bets lose too. Two plays change because of it: against a 10, <b className="text-white">hit 8-8 and hit 11</b> instead of splitting and doubling.</>}{' '}
+          Your hints, chart and post-game review all follow the rules set for the table.</p>
       </Card>
     </>
   )
@@ -798,7 +831,7 @@ const SECTIONS = [
   { id: 'rules', label: 'House Rules', sub: 'How this table plays', icon: '§', el: RulesSection },
 ]
 
-export function LearningHub({ onBack, initialSection = 'basics' }) {
+export function LearningHub({ onBack, settings = {}, initialSection = 'basics' }) {
   const [active, setActive] = useState(initialSection)
   const scrollRef = useRef(null)
   const section = SECTIONS.find(s => s.id === active) || SECTIONS[0]
@@ -832,7 +865,7 @@ export function LearningHub({ onBack, initialSection = 'basics' }) {
 
         <main className="lh-main" ref={scrollRef}>
           <div className="lh-content lh-fade-in" key={active}>
-            <Body />
+            <Body settings={settings} />
             <div className="lh-pager">
               {idx > 0
                 ? <button className="lh-btn" onClick={() => setActive(SECTIONS[idx - 1].id)}>← {SECTIONS[idx - 1].label}</button>

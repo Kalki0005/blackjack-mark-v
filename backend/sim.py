@@ -23,7 +23,7 @@ Optional: `backend\\sim.py 3000000` overrides the round count (default 4,000,000
 so keep N >= 4M or the 0.3%-0.8% band can be tripped by noise alone. Runs are
 seeded, so a given N is fully reproducible.
 
-The player uses backend/strategy.py's basic_strategy() for every decision and
+The player takes the engine's recommended play for every decision and
 falls back to hit/stand when a double or split is not legal in the moment. It
 always DECLINES insurance (insurance is a -EV side bet and is not part of the
 house-edge baseline).
@@ -32,11 +32,11 @@ house-edge baseline).
 import os
 import sys
 import random
+from concurrent.futures import ProcessPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from game import Table
-from strategy import basic_strategy
 
 # Verified-game ruleset for the house-edge baseline (engine defaults).
 BASELINE_SETTINGS = {
@@ -50,18 +50,9 @@ EDGE_HIGH = 0.008   # 0.8%
 
 
 def _decide(table, player, seat):
-    """Basic-strategy decision for the active hand, with legal-move fallback."""
+    """The engine's own recommendation: best legal play under the table's rules."""
     hand = seat.hands[table.current_hand_idx]
-    action = basic_strategy(hand, table.dealer_hand.cards[0])
-
-    # Fall back to hit/stand when the book play is not available right now.
-    if action == "double" and (len(hand.cards) != 2 or not player.can_afford(hand.bet)):
-        action = "hit"
-    if action == "split" and (len(seat.hands) >= 4
-                              or not hand.can_split()
-                              or not player.can_afford(hand.bet)):
-        action = "hit" if hand.total() < 17 else "stand"
-    return action
+    return table._recommended_action(seat, hand, table.dealer_hand.cards[0])
 
 
 def _play_out(table, player):
@@ -135,6 +126,35 @@ def run_sim(rounds=4000000, bet=100, seed=42, settings=None, verbose=False):
     }
 
 
+WORKERS = 8
+
+
+def _run_part(args):
+    rounds, seed, settings = args
+    return run_sim(rounds=rounds, seed=seed, settings=settings)
+
+
+def run_parallel(rounds, seed=42, settings=None, workers=WORKERS):
+    """Same total rounds, split over processes with their own fixed seeds."""
+    workers = max(1, min(workers, os.cpu_count() or 1))
+    share = [rounds // workers + (i < rounds % workers) for i in range(workers)]
+    jobs = [(n, seed + i, settings) for i, n in enumerate(share) if n]
+    with ProcessPoolExecutor(max_workers=len(jobs)) as pool:
+        parts = list(pool.map(_run_part, jobs))
+    net = sum(p["net"] for p in parts)
+    wagered = sum(p["total_wagered"] for p in parts)
+    return {
+        "rounds": sum(p["rounds"] for p in parts),
+        "net": net,
+        "total_wagered": wagered,
+        "house_edge": -net / wagered,
+        "house_edge_pct": -net / wagered * 100,
+        "invariant_ok": all(p["invariant_ok"] for p in parts),
+        "first_violation": next((p["first_violation"] for p in parts
+                                 if p["first_violation"]), None),
+    }
+
+
 def main():
     rounds = 4000000
     if len(sys.argv) > 1:
@@ -142,7 +162,7 @@ def main():
 
     print(f"Running basic-strategy simulation: {rounds:,} rounds "
           f"(6-deck, stand soft-17, DAS, no-peek-on-10)...")
-    result = run_sim(rounds=rounds)
+    result = run_parallel(rounds)
 
     print("-" * 60)
     print(f"  rounds          : {result['rounds']:,}")
