@@ -53,7 +53,7 @@ the production URLs to each provider's console.
 Apple sign-in needs a paid Apple Developer Program membership, so the button was
 removed from the auth screen at the user's request. The backend route scaffold
 (`/api/auth/apple/*`) still exists but is unreachable from the UI. If an Apple
-Developer account ever materialises: re-add the button in `App.jsx` (git-less
+Developer account ever materialises: re-add the button in `AuthScreen.jsx` (git-less
 repo — see this file's history note), create a Services ID (`APPLE_CLIENT_ID`),
 and finish the token-exchange + client-secret JWT signing.
 

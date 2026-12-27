@@ -201,9 +201,9 @@ Effort is for one developer working with an AI assistant, starting from this bra
 
 ## 6. Follow-ups outside this task
 
-> Update: the unused files below, and `dealer.blend`, have been deleted, except
-> `blackjack_table.glb`. All of them, including the blend source, can be restored from
-> commit `8694b5c`.
+> Update: the unused files below, `dealer.blend`, and the abandoned components `Dealer3D`,
+> `BlackjackTable3D`, `TableViewer` and `DealerArea` have been deleted. All of them can be
+> restored from commit `8694b5c`.
 
 - **Remove the unused GLBs from `frontend/public/`** (`blackjack_table.glb`,
   `gameready_casino_scene.glb`, `playing_cards.glb`, `man_in_suit.glb`, the 8 MB PNGs in

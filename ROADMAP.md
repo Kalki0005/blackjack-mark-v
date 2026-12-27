@@ -52,8 +52,8 @@ for whatever rules you are playing, and a chess.com-style post-game review.
 ### Phase 3 — Safe to put online  *(both streams)*
 > **Server side built and merged:** sessions, turn clock,
 > disconnects, private views, locking, validation, rate limits, CORS, debugger off.
-> **Still to do:** delete the unused components and `blackjack_table.glb`, split `App.jsx`, and a production
-> server (belongs with deployment, Phase 4).
+> `App.jsx` is split into `screens/`, `hooks/` and `components/table/`; the unused components and
+> assets are gone. **Still to do:** a production server (belongs with deployment, Phase 4).
 
 - **Real sessions** (server-issued token; socket events and REST writes use the session,
   never a client-supplied username).
