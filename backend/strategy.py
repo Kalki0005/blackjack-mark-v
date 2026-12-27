@@ -1,65 +1,72 @@
-from probability import _is_soft_total
+"""
+Basic strategy for the rules actually in force.
 
-def basic_strategy(player_hand, dealer_upcard):
-    dealer = dealer_upcard.rank
-    dealer_val = dealer_upcard.value() if dealer != 'A' else 11
+The charts are computed by solver.py and stored by build_charts.py; nothing
+here is hand-typed. `recommend` gives the best play that is legal right now,
+and `play_values` gives the exact EV of each legal play for grading.
+"""
 
-    cards = player_hand.cards
-    total = player_hand.total()
-    is_soft = _is_soft_total(player_hand)
-    is_pair = player_hand.can_split()
+import json
+import os
 
-    # pairs table
-    if is_pair:
-        rank = cards[0].rank
-        pair_strategy = {
-            'A': {2:['split'],3:['split'],4:['split'],5:['split'],6:['split'],7:['split'],8:['split'],9:['split'],10:['split'],11:['split']},
-            '9': {2:['split'],3:['split'],4:['split'],5:['split'],6:['split'],7:['stand'],8:['split'],9:['split'],10:['stand'],11:['stand']},
-            '8': {2:['split'],3:['split'],4:['split'],5:['split'],6:['split'],7:['split'],8:['split'],9:['split'],10:['split'],11:['split']},
-            '7': {2:['split'],3:['split'],4:['split'],5:['split'],6:['split'],7:['split'],8:['hit'],9:['hit'],10:['hit'],11:['hit']},
-            '6': {2:['split'],3:['split'],4:['split'],5:['split'],6:['split'],7:['hit'],8:['hit'],9:['hit'],10:['hit'],11:['hit']},
-            '5': {2:['double'],3:['double'],4:['double'],5:['double'],6:['double'],7:['double'],8:['double'],9:['double'],10:['hit'],11:['hit']},
-            '4': {2:['hit'],3:['hit'],4:['hit'],5:['split'],6:['split'],7:['hit'],8:['hit'],9:['hit'],10:['hit'],11:['hit']},
-            '3': {2:['split'],3:['split'],4:['split'],5:['split'],6:['split'],7:['split'],8:['hit'],9:['hit'],10:['hit'],11:['hit']},
-            '2': {2:['split'],3:['split'],4:['split'],5:['split'],6:['split'],7:['split'],8:['hit'],9:['hit'],10:['hit'],11:['hit']},
-        }
-        # face cards all treated as 10
-        if rank in ['J', 'Q', 'K']:
-            rank = '10'
-        if rank in pair_strategy:
-            move = pair_strategy[rank].get(dealer_val, ['hit'])
-            return move[0]
+import solver
+from solver import Rules
 
-    # soft totals table (hand with ace counted as 11)
-    if is_soft:
-        soft_strategy = {
-            20: {2:'stand',3:'stand',4:'stand',5:'stand',6:'stand',7:'stand',8:'stand',9:'stand',10:'stand',11:'stand'},
-            19: {2:'stand',3:'stand',4:'stand',5:'stand',6:'double',7:'stand',8:'stand',9:'stand',10:'stand',11:'stand'},
-            18: {2:'double',3:'double',4:'double',5:'double',6:'double',7:'stand',8:'stand',9:'hit',10:'hit',11:'hit'},
-            17: {2:'hit',3:'double',4:'double',5:'double',6:'double',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit'},
-            16: {2:'hit',3:'hit',4:'double',5:'double',6:'double',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit'},
-            15: {2:'hit',3:'hit',4:'double',5:'double',6:'double',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit'},
-            14: {2:'hit',3:'hit',4:'hit',5:'double',6:'double',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit'},
-            13: {2:'hit',3:'hit',4:'hit',5:'double',6:'double',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit'},
-        }
-        return soft_strategy.get(total, {}).get(dealer_val, 'hit')
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                       "strategy_charts.json"), encoding="utf-8") as _f:
+    CHARTS = json.load(_f)
 
-    # hard totals table
-    hard_strategy = {
-        17: {2:'stand',3:'stand',4:'stand',5:'stand',6:'stand',7:'stand',8:'stand',9:'stand',10:'stand',11:'stand'},
-        16: {2:'stand',3:'stand',4:'stand',5:'stand',6:'stand',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit'},
-        15: {2:'stand',3:'stand',4:'stand',5:'stand',6:'stand',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit'},
-        14: {2:'stand',3:'stand',4:'stand',5:'stand',6:'stand',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit'},
-        13: {2:'stand',3:'stand',4:'stand',5:'stand',6:'stand',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit'},
-        12: {2:'hit',3:'hit',4:'stand',5:'stand',6:'stand',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit'},
-        11: {2:'double',3:'double',4:'double',5:'double',6:'double',7:'double',8:'double',9:'double',10:'double',11:'hit'},
-        10: {2:'double',3:'double',4:'double',5:'double',6:'double',7:'double',8:'double',9:'double',10:'hit',11:'hit'},
-        9:  {2:'hit',3:'double',4:'double',5:'double',6:'double',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit'},
-        8:  {2:'hit',3:'hit',4:'hit',5:'hit',6:'hit',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit'},
-    }
+CHART_DECKS = sorted({int(k.split("-")[0]) for k in CHARTS})
 
-    if total >= 17:
-        return 'stand'
-    if total <= 8:
-        return 'hit'
-    return hard_strategy.get(total, {}).get(dealer_val, 'hit')
+# Chart code -> plays in order of preference.
+_CODES = {"H": ("hit",), "S": ("stand",), "P": ("split",),
+          "D": ("double", "hit"), "d": ("double", "stand")}
+
+
+def rules_from_settings(settings=None):
+    settings = settings or {}
+    return Rules(decks=max(1, settings.get("numDecks", 6)),
+                 h17=settings.get("dealerHitsSoft17", False),
+                 peek_ten=settings.get("peekOnTen", False))
+
+
+def _chart_for(rules):
+    decks = min(CHART_DECKS, key=lambda d: abs(d - rules.decks))
+    return CHARTS[f"{decks}-{'H17' if rules.h17 else 'S17'}-"
+                  f"{'peek' if rules.peek_ten else 'nopeek'}"]
+
+
+def recommend(hand, upcard, rules=Rules(), legal=("hit", "stand", "double", "split")):
+    """Best play for `hand` among `legal`, by the chart for `rules`."""
+    chart = _chart_for(rules)
+    column = upcard.value() - 2                      # 2..10 -> 0..8, ace -> 9
+    if "split" in legal and hand.can_split():
+        value = hand.cards[0].value()
+        if chart["pairs"]["A" if value == 11 else str(value)][column] == "P":
+            return "split"
+    total = hand.total()
+    if total >= 21:
+        return "stand"
+    hard = sum(1 if c.rank == "A" else c.value() for c in hand.cards)
+    code = chart["soft" if hard != total else "hard"][str(total)][column]
+    return next((p for p in _CODES[code] if p in legal), "stand")
+
+
+def basic_strategy(hand, upcard, rules=Rules()):
+    """The chart play, assuming every option the hand's cards allow."""
+    legal = {"hit", "stand"}
+    if len(hand.cards) == 2:
+        legal |= {"double", "split"}
+    return recommend(hand, upcard, rules, legal)
+
+
+def play_values(hand, upcard, rules, legal):
+    """{play: solver.Result} for each legal play. EVs are in units of the
+    hand's current bet, computed from the exact cards in the hand."""
+    values = solver.evaluate(rules, [c.value() for c in hand.cards], upcard.value(),
+                             can_double="double" in legal, can_split="split" in legal)
+    return {play: r for play, r in values.items() if play in legal}
+
+
+def bust_chance(hand, upcard, rules):
+    return solver.bust_if_hit(rules, [c.value() for c in hand.cards], upcard.value())

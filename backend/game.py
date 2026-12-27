@@ -1,6 +1,5 @@
 import random
-from strategy import basic_strategy
-from probability import bust_probability, player_win_probability, optimal_win_probability
+from strategy import recommend, play_values, bust_chance, rules_from_settings
 from sidebets import check_perfect_pairs, check_21_plus_3
 
 # =====================================================================
@@ -247,6 +246,7 @@ class Table:
         return {
             "numDecks": int(settings.get("numDecks", 6) or 6),
             "dealerHitsSoft17": bool(settings.get("dealerHitsSoft17", False)),
+            "peekOnTen": bool(settings.get("peekOnTen", False)),
             "countVisibility": settings.get("countVisibility", "always"),
             "showStrategyHints": bool(settings.get("showStrategyHints", True)),
             "showBustProb": bool(settings.get("showBustProb", True)),
@@ -455,6 +455,10 @@ class Table:
         if self.dealer_hand.cards[0].rank == 'A':
             self.game_state = "insurance"
             self.log("Dealer shows Ace — insurance is open.")
+        elif self._dealer_blackjack_on_peek():
+            self.log("Dealer checks the hole card — blackjack!")
+            self.game_state = "game_over"
+            self.resolve_game()
         else:
             self.check_initial_blackjacks()
 
@@ -477,9 +481,12 @@ class Table:
             return False
         return True
 
-    def _check_dealer_blackjack_peek(self):
-        """Compatibility shim: this table intentionally does not peek on 10."""
-        return False
+    def _dealer_blackjack_on_peek(self):
+        """True when the dealer checks under a ten and has blackjack. Only with
+        the peekOnTen rule on; by default this table does not peek on a 10."""
+        return (self.settings.get("peekOnTen", False)
+                and self.dealer_hand.cards[0].value() == 10
+                and self.dealer_hand.is_blackjack())
 
     def resolve_sidebets(self):
         """Side bets resolve the instant cards are dealt (Stake behaviour).
@@ -631,16 +638,42 @@ class Table:
         return legal
 
     def _recommended_action(self, seat, hand, upcard):
-        """Basic strategy restricted to legal moves. Returns None when the
-        book play is an unavailable split (no fallback is graded then)."""
-        rec = basic_strategy(hand, upcard)
-        legal = self._legal_actions(seat, hand)
-        if rec in legal:
-            return rec
-        if rec == "double":
-            # Standard chart: soft 18/19 "double, else stand"; others "else hit".
-            return "stand" if self._is_soft(hand) and hand.total() >= 18 else "hit"
-        return None
+        """Basic strategy for this table's rules, restricted to legal moves."""
+        return recommend(hand, upcard, rules_from_settings(self.settings),
+                         self._legal_actions(seat, hand))
+
+    # EV gaps smaller than this (share of the bet) are not worth grading.
+    MIN_EV_LOSS = 0.0005
+
+    def _grade_action(self, seat, hand, upcard, action):
+        """A mistake record for a legal `action`, or None if it was fine.
+
+        Graded by exact EV lost against the recommended play. A play that
+        departs from the chart but is at least as good with these exact cards
+        (e.g. standing on 4-5-7 vs 10) is not a mistake."""
+        best = self._recommended_action(seat, hand, upcard)
+        if action == best:
+            return None
+        values = play_values(hand, upcard, rules_from_settings(self.settings),
+                             self._legal_actions(seat, hand))
+        ev_loss = values[best].ev - values[action].ev
+        if ev_loss < self.MIN_EV_LOSS:
+            return None
+        return {
+            "player_total": hand.total(),
+            "dealer_upcard": str(upcard),
+            "user_action": action.upper(),
+            "recommended_action": best.upper(),
+            "is_soft": self._is_soft(hand),
+            "is_pair": hand.can_split(),
+            "cards": [str(c) for c in hand.cards],
+            # EVs are shares of the hand's bet at the moment of the decision.
+            "ev_loss": round(ev_loss, 4),
+            "ev_best": round(values[best].ev, 4),
+            "ev_played": round(values[action].ev, 4),
+            "ev_cost": round(ev_loss * hand.bet, 2),        # in chips
+            "peek_on_ten": self.settings.get("peekOnTen", False),
+        }
 
     def execute_action(self, username, action):
         """Primary action handler. Validates username owns the active seat."""
@@ -664,21 +697,11 @@ class Table:
         if action not in self._legal_actions(current_seat, current_hand):
             return
 
-        # Track strategy mistakes (graded against the best LEGAL play).
-        recommendation = self._recommended_action(current_seat, current_hand, upcard)
-        if recommendation is not None and action != recommendation:
+        mistake = self._grade_action(current_seat, current_hand, upcard, action)
+        if mistake:
             if not hasattr(current_hand, 'pending_mistakes'):
                 current_hand.pending_mistakes = []
-            current_hand.pending_mistakes.append({
-                "player_total": current_hand.total(),
-                "dealer_upcard": str(upcard),
-                "user_action": action.upper(),
-                "recommended_action": recommendation.upper(),
-                # extra context for the review screen (presentation only)
-                "is_soft": self._is_soft(current_hand),
-                "is_pair": current_hand.can_split(),
-                "cards": [str(c) for c in current_hand.cards],
-            })
+            current_hand.pending_mistakes.append(mistake)
 
         if action == "hit":
             current_hand.add(self.deal_card())
@@ -1065,12 +1088,16 @@ class Table:
                     current_hand = current_seat.hands[self.current_hand_idx]
                     if self.dealer_hand.cards:
                         upcard = self.dealer_hand.cards[0]
-                        # Same legal-move advice the mistake tracker grades by.
-                        suggestion = (self._recommended_action(current_seat, current_hand, upcard)
-                                      or basic_strategy(current_hand, upcard))
-                        bust_p = bust_probability(current_hand.total())
-                        win_stand_p = player_win_probability(current_hand.total(), upcard.value())
-                        optimal_p = optimal_win_probability(current_hand, upcard.value())
+                        # Same advice, rules and numbers the grading uses.
+                        rules = rules_from_settings(self.settings)
+                        suggestion = self._recommended_action(current_seat, current_hand, upcard)
+                        values = play_values(current_hand, upcard, rules,
+                                             self._legal_actions(current_seat, current_hand))
+                        bust_p = bust_chance(current_hand, upcard, rules)
+
+                        def as_pct(result):
+                            return {k: round(getattr(result, k) * 100, 1)
+                                    for k in ("win", "lose", "push")}
 
                         # Several phrasings per situation, picked deterministically
                         # (same hand + upcard = same line, so text never flickers).
@@ -1106,16 +1133,11 @@ class Table:
                             "activePlayer": current_seat.player.name,
                             "reasoning": reasoning_map.get(suggestion, ""),
                             "bustIfHit": round(bust_p * 100, 1),
-                            "winIfStand": {
-                                "win": round(win_stand_p['win'] * 100, 1),
-                                "lose": round(win_stand_p['lose'] * 100, 1),
-                                "push": round(win_stand_p['push'] * 100, 1)
-                            },
-                            "optimalPlay": {
-                                "win": round(optimal_p['win'] * 100, 1),
-                                "lose": round(optimal_p['lose'] * 100, 1),
-                                "push": round(optimal_p['push'] * 100, 1)
-                            }
+                            "winIfStand": as_pct(values["stand"]),
+                            "optimalPlay": as_pct(values[suggestion]),
+                            # Average result of each legal play, as % of the bet.
+                            "evPct": {play: round(r.ev * 100, 1)
+                                      for play, r in values.items()},
                         }
 
         remaining_cards = len(self.shoe.cards)

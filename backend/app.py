@@ -12,7 +12,6 @@ from flask_cors import CORS
 from db import db, hash_password, check_password
 from models import User, PlayerStats, GameRoom, UserSettings
 from game import Table
-from strategy import basic_strategy
 
 def load_dotenv(path=None):
     path = path or os.path.join(os.path.dirname(__file__), '.env')
@@ -471,14 +470,7 @@ def _bots_act(table):
             return
         seat = table.seats[table.active_seat_numbers[table.current_seat_turn_idx] - 1]
         hand = seat.hands[table.current_hand_idx]
-        action = basic_strategy(hand, table.dealer_hand.cards[0])
-        # Fall back when the book play isn't available right now.
-        if action == 'double' and (len(hand.cards) != 2 or hand.from_split_aces
-                                   or not seat.player.can_afford(hand.bet)):
-            action = 'hit' if hand.total() < 17 else 'stand'
-        if action == 'split' and (len(seat.hands) >= 4 or not hand.can_split()
-                                  or not seat.player.can_afford(hand.bet)):
-            action = 'stand' if hand.total() >= 17 else 'hit'
+        action = table._recommended_action(seat, hand, table.dealer_hand.cards[0])
         table.execute_action(seat.player.name, action)
 
 

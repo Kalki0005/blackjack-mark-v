@@ -34,7 +34,8 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from game import Table, Card, Hand, Shoe, Player, Seat
-from strategy import basic_strategy
+from solver import Rules, chart_cell, evaluate, house_edge
+from strategy import CHARTS, basic_strategy, recommend, rules_from_settings
 from probability import (
     bust_probability,
     dealer_bust_probability,
@@ -668,19 +669,30 @@ class TestProbability(unittest.TestCase):
 
 class TestBasicStrategy(unittest.TestCase):
 
-    def test_always_split_aces_and_eights(self):
+    PEEK = Rules(peek_ten=True)
+
+    def test_aces_always_split(self):
+        for rank in ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'A']:
+            for rules in (Rules(), self.PEEK):
+                self.assertEqual(basic_strategy(make_hand(('A', '♠'), ('A', '♥')),
+                                                Card(rank, '♦'), rules), 'split')
+
+    def test_eights_split_except_vs_ten_without_the_peek(self):
+        eights = make_hand(('8', '♠'), ('8', '♥'))
         for rank in ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'A']:
             up = Card(rank, '♦')
-            self.assertEqual(basic_strategy(make_hand(('A', '♠'), ('A', '♥')), up), 'split')
-            self.assertEqual(basic_strategy(make_hand(('8', '♠'), ('8', '♥')), up), 'split')
+            self.assertEqual(basic_strategy(eights, up, self.PEEK), 'split')
+            self.assertEqual(basic_strategy(eights, up), 'hit' if rank == '10' else 'split')
 
     def test_never_split_fives_or_tens(self):
         up = Card('6', '♦')
         self.assertNotEqual(basic_strategy(make_hand(('5', '♠'), ('5', '♥')), up), 'split')
         self.assertNotEqual(basic_strategy(make_hand(('10', '♠'), ('10', '♥')), up), 'split')
 
-    def test_hard_11_doubles_vs_10(self):
-        self.assertEqual(basic_strategy(make_hand(('6', '♠'), ('5', '♥')), Card('10', '♦')), 'double')
+    def test_hard_11_vs_10_depends_on_the_peek(self):
+        eleven, up = make_hand(('6', '♠'), ('5', '♥')), Card('10', '♦')
+        self.assertEqual(basic_strategy(eleven, up, self.PEEK), 'double')
+        self.assertEqual(basic_strategy(eleven, up), 'hit')
 
     def test_hard_17_stands(self):
         self.assertEqual(basic_strategy(make_hand(('K', '♠'), ('7', '♥')), Card('10', '♦')), 'stand')
@@ -799,12 +811,12 @@ class TestSnapshotRoundTrip(unittest.TestCase):
     def test_pending_mistakes_survive_restore(self):
         t, seat = seat_and_deal(
             player_cards=[('8', '♠'), ('8', '♥')],
-            dealer_cards=[('10', '♣'), ('7', '♦')],
+            dealer_cards=[('9', '♣'), ('7', '♦')],
             rest=[('8', '♦'), ('9', '♣')],
             bet=100, balance=10000,
         )
         t.execute_action("P", "split")
-        t.execute_action("P", "stand")             # 8,8 -> 16 vs 10: book HIT
+        t.execute_action("P", "stand")             # 8,8 vs 9: split again
         self.assertEqual(len(seat.hands[0].pending_mistakes), 1)
         r = self._assert_roundtrip(t)
         self.assertEqual(len(r.seats[0].hands[0].pending_mistakes), 1)
@@ -918,7 +930,7 @@ class TestBots(unittest.TestCase):
 # =====================================================================
 
 CONTRACT_SETTINGS_KEYS = {
-    "numDecks", "dealerHitsSoft17", "countVisibility", "showStrategyHints",
+    "numDecks", "dealerHitsSoft17", "peekOnTen", "countVisibility", "showStrategyHints",
     "showBustProb", "showWinProb", "dealSpeed", "audioEnabled", "tableTheme",
 }
 
@@ -932,6 +944,7 @@ class TestSettings(unittest.TestCase):
         s = Table._normalize_settings({})
         self.assertEqual(s["numDecks"], 6)
         self.assertFalse(s["dealerHitsSoft17"])
+        self.assertFalse(s["peekOnTen"])            # owner's default: no peek on 10
         self.assertEqual(s["countVisibility"], "always")
         self.assertTrue(s["showStrategyHints"])
         self.assertTrue(s["showBustProb"])
@@ -992,26 +1005,30 @@ class TestFrontendStrategySync(unittest.TestCase):
         ranks = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A']
         dealer_ranks = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'A']
         cases, expected = [], []
-        for r1 in ranks:
-            for r2 in ranks:
-                hand = make_hand((r1, '♠'), (r2, '♥'))
-                is_pair = hand.can_split()
-                for d in dealer_ranks:
-                    up = Card(d, '♦')
-                    cases.append({
-                        "total": hand.total(),
-                        "isSoft": _is_soft_total(hand),
-                        "isPair": is_pair,
-                        "pairRank": r1 if is_pair else None,
-                        "dealerVal": up.value(),   # A -> 11
-                    })
-                    expected.append(basic_strategy(hand, up))
+        for settings in ({}, {"peekOnTen": True}, {"numDecks": 1, "dealerHitsSoft17": True},
+                         {"numDecks": 8, "dealerHitsSoft17": True, "peekOnTen": True}):
+            rules = rules_from_settings(settings)
+            for r1 in ranks:
+                for r2 in ranks:
+                    hand = make_hand((r1, '♠'), (r2, '♥'))
+                    is_pair = hand.can_split()
+                    for d in dealer_ranks:
+                        up = Card(d, '♦')
+                        cases.append({
+                            "total": hand.total(),
+                            "isSoft": _is_soft_total(hand),
+                            "isPair": is_pair,
+                            "pairRank": r1 if is_pair else None,
+                            "dealerVal": up.value(),   # A -> 11
+                            "settings": settings,
+                        })
+                        expected.append(basic_strategy(hand, up, rules))
 
         script = (
             "import { bestMove } from " + json.dumps("file:///" + js_path.replace("\\", "/")) + ";"
             "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{"
             "const cs=JSON.parse(d);"
-            "console.log(JSON.stringify(cs.map(c=>bestMove(c,c.dealerVal))));});"
+            "console.log(JSON.stringify(cs.map(c=>bestMove(c,c.dealerVal,c.settings))));});"
         )
         proc = subprocess.run([node, "--input-type=module", "-e", script],
                               input=json.dumps(cases), capture_output=True,
@@ -1332,6 +1349,158 @@ class TestInputValidation(unittest.TestCase):
         t.add_player("P", ["4"], "100", "10", "0", current_balance=5000)
         self.assertTrue(t.seats[3].occupied)
         self.assertEqual(t.seats[3].bet, 100)
+
+
+# =====================================================================
+# 17. The strategy solver, its generated charts, and EV grading
+# =====================================================================
+
+class TestSolver(unittest.TestCase):
+
+    def test_probabilities_sum_to_one(self):
+        for up in (2, 6, 10, 11):
+            for cards in ((10, 6), (1, 7), (8, 8)):
+                for play, r in evaluate(Rules(), cards, up).items():
+                    self.assertAlmostEqual(r.win + r.push + r.lose, 1.0, places=9,
+                                           msg=f"{cards} v {up} {play}")
+
+    def test_dealer_distribution_by_brute_force(self):
+        # Independent check: deal the dealer's hand card by card, recursively,
+        # with nothing shared with the solver's prefix-tree method.
+        def play(left, cards):
+            hard = sum(cards)
+            total = hard + 10 if 1 in cards and hard <= 11 else hard
+            if len(cards) >= 2 and total >= 17:
+                key = 0 if len(cards) == 2 and total == 21 else min(total, 22)
+                return {key: 1.0}
+            out, n = {}, sum(left)
+            for r in range(1, 11):
+                if left[r]:
+                    rest = left[:]
+                    rest[r] -= 1
+                    for k, p in play(rest, cards + (r,)).items():
+                        out[k] = out.get(k, 0) + p * left[r] / n
+            return out
+
+        import solver
+        for up, player in ((10, (8, 8)), (9, (10, 6)), (7, (5, 6))):
+            left = [0] + [8] * 9 + [32]                  # two decks
+            for c in (up,) + player:
+                left[c] -= 1
+            got = solver._Upcard(Rules(decks=2), up).dealer(player)
+            for k, p in play(left, (up,)).items():
+                self.assertAlmostEqual(got[k], p, places=12)
+
+    def test_matches_independent_review_measurements(self):
+        # REVIEW 1.3 measured these by dealing 1.5M hands each.
+        eights = evaluate(Rules(), (8, 8), 10)
+        self.assertAlmostEqual(eights["split"].ev, -0.610, delta=0.003)
+        self.assertAlmostEqual(eights["hit"].ev, -0.571, delta=0.003)
+
+    def test_no_peek_only_changes_plays_that_add_money(self):
+        free, late = (evaluate(Rules(peek_ten=p), (6, 5), 10) for p in (True, False))
+        self.assertGreater(free["double"].ev, free["hit"].ev)
+        self.assertLess(late["double"].ev, late["hit"].ev)
+
+    def test_chart_is_legality_aware(self):
+        up = Card('4', '♦')
+        three = make_hand(('A', '♠'), ('2', '♥'), ('5', '♣'))         # soft 18
+        self.assertEqual(recommend(three, up, legal=("hit", "stand")), "stand")
+        eleven = make_hand(('5', '♠'), ('2', '♥'), ('4', '♣'))
+        self.assertEqual(recommend(eleven, up, legal=("hit", "stand")), "hit")
+        eights = make_hand(('8', '♠'), ('8', '♥'))                    # can't split
+        self.assertEqual(recommend(eights, up, legal=("hit", "stand")), "stand")
+
+    def test_stored_charts_match_the_solver(self):
+        # Spot-check cells that differ between rule sets, plus a full row.
+        codes = {"H": ("hit",), "S": ("stand",), "D": ("double", "hit"), "d": ("double", "stand")}
+        for key, rules in (("6-S17-nopeek", Rules()),
+                           ("6-S17-peek", Rules(peek_ten=True)),
+                           ("2-H17-peek", Rules(decks=2, h17=True, peek_ten=True))):
+            for total in (9, 10, 11, 16):
+                for up in (7, 8, 9, 10):
+                    self.assertEqual(chart_cell(rules, "hard", total, up),
+                                     codes[CHARTS[key]["hard"][str(total)][up - 2]])
+
+    def test_every_ruleset_has_a_complete_chart(self):
+        self.assertEqual(len(CHARTS), 20)
+        for c in CHARTS.values():
+            self.assertEqual((len(c["hard"]), len(c["soft"]), len(c["pairs"])), (17, 9, 10))
+            for kind in ("hard", "soft", "pairs"):
+                self.assertTrue(all(len(row) == 10 for row in c[kind].values()))
+
+    def test_published_house_edge(self):
+        # Standard 6-deck S17 DAS game with the peek: about 0.40%.
+        self.assertAlmostEqual(CHARTS["6-S17-peek"]["houseEdgePct"], 0.40, delta=0.03)
+
+
+class TestEvGrading(unittest.TestCase):
+
+    def _play(self, player, dealer, action, rest=None, **kw):
+        t, seat = seat_and_deal(player, dealer, rest=rest or [('2', '♠')] * 6, **kw)
+        t.execute_action("P", action)
+        return t, getattr(seat.hands[0], "pending_mistakes", [])
+
+    def test_mistake_carries_its_cost(self):
+        _, ms = self._play([('10', '♠'), ('10', '♥')], [('6', '♣'), ('10', '♦')], "hit")
+        self.assertEqual(ms[0]["recommended_action"], "STAND")
+        self.assertGreater(ms[0]["ev_loss"], 1.0)          # hitting 20 vs 6
+        self.assertAlmostEqual(ms[0]["ev_cost"], ms[0]["ev_loss"] * 100, delta=0.01)
+
+    def test_splitting_eights_vs_ten_follows_the_rule_in_force(self):
+        hand, dealer = [('8', '♠'), ('8', '♥')], [('10', '♣'), ('7', '♦')]
+        _, ms = self._play(hand, dealer, "split")
+        self.assertEqual([m["recommended_action"] for m in ms], ["HIT"])
+        _, ms = self._play(hand, dealer, "split", settings={"peekOnTen": True})
+        self.assertEqual(ms, [])
+
+    def test_better_than_chart_play_is_not_a_mistake(self):
+        # 4-5-7 = 16 vs 10: the chart says hit, but with these exact cards
+        # (small cards already gone) standing is better.
+        t, seat = seat_and_deal([('4', '♠'), ('5', '♥')], [('10', '♣'), ('7', '♦')],
+                                rest=[('7', '♣')])
+        t.execute_action("P", "hit")
+        t.execute_action("P", "stand")
+        self.assertEqual(t.round_mistakes, [])
+
+    def test_learner_panel_matches_the_grading(self):
+        t, _ = seat_and_deal([('6', '♠'), ('5', '♥')], [('10', '♣'), ('7', '♦')])
+        panel = t.to_json()["learnerPanel"]
+        self.assertEqual(panel["suggestion"], "HIT")
+        self.assertEqual(max(panel["evPct"], key=panel["evPct"].get), "hit")
+        self.assertEqual(panel["bustIfHit"], 0)
+
+    def test_soft_hand_cannot_bust(self):
+        t, _ = seat_and_deal([('A', '♠'), ('7', '♥')], [('9', '♣'), ('7', '♦')])
+        self.assertEqual(t.to_json()["learnerPanel"]["bustIfHit"], 0)
+
+
+class TestPeekOnTen(unittest.TestCase):
+
+    CARDS = ([('10', '♠'), ('9', '♥')], [('K', '♣'), ('A', '♦')])
+
+    def test_on_ends_the_round_before_anyone_acts(self):
+        t, seat = seat_and_deal(*self.CARDS, settings={"peekOnTen": True}, balance=1000)
+        self.assertEqual(t.game_state, "game_over")
+        self.assertEqual(seat.player.balance, 900)
+        self.assertEqual(seat.hands[0].outcome, "loss")
+
+    def test_on_pushes_a_player_blackjack(self):
+        t, seat = seat_and_deal([('A', '♠'), ('K', '♥')], self.CARDS[1],
+                                settings={"peekOnTen": True}, balance=1000)
+        self.assertEqual((t.game_state, seat.player.balance), ("game_over", 1000))
+
+    def test_on_without_blackjack_play_continues(self):
+        t, _ = seat_and_deal(self.CARDS[0], [('K', '♣'), ('9', '♦')],
+                             settings={"peekOnTen": True})
+        self.assertEqual(t.game_state, "playing")
+
+    def test_off_by_default_play_continues_and_doubles_are_lost(self):
+        t, seat = seat_and_deal([('6', '♠'), ('5', '♥')], self.CARDS[1],
+                                rest=[('9', '♣')], balance=1000)
+        self.assertEqual(t.game_state, "playing")
+        t.execute_action("P", "double")
+        self.assertEqual((t.game_state, seat.player.balance), ("game_over", 800))
 
 
 if __name__ == '__main__':

@@ -1,56 +1,32 @@
-// Exact JS port of backend/strategy.py — used for the Learning Hub chart,
-// the move-trainer quiz and the assessment explanations. Keys are the
-// dealer's value (A = 11). Values: 'hit' | 'stand' | 'double' | 'split'.
+// Strategy for the Learning Hub, the move trainer and the post-game review.
+// The charts are GENERATED from the backend solver (backend/build_charts.py),
+// one per rule set, so what we teach always matches the table being played.
+import { CHARTS } from './strategyCharts.js'
 
+// Dealer value (A = 11).
 export const DEALER_KEYS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
 
-export const PAIR_STRATEGY = {
-  'A':  { 2:'split',3:'split',4:'split',5:'split',6:'split',7:'split',8:'split',9:'split',10:'split',11:'split' },
-  '9':  { 2:'split',3:'split',4:'split',5:'split',6:'split',7:'stand',8:'split',9:'split',10:'stand',11:'stand' },
-  '8':  { 2:'split',3:'split',4:'split',5:'split',6:'split',7:'split',8:'split',9:'split',10:'split',11:'split' },
-  '7':  { 2:'split',3:'split',4:'split',5:'split',6:'split',7:'split',8:'hit',9:'hit',10:'hit',11:'hit' },
-  '6':  { 2:'split',3:'split',4:'split',5:'split',6:'split',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  '5':  { 2:'double',3:'double',4:'double',5:'double',6:'double',7:'double',8:'double',9:'double',10:'hit',11:'hit' },
-  '4':  { 2:'hit',3:'hit',4:'hit',5:'split',6:'split',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  '3':  { 2:'split',3:'split',4:'split',5:'split',6:'split',7:'split',8:'hit',9:'hit',10:'hit',11:'hit' },
-  '2':  { 2:'split',3:'split',4:'split',5:'split',6:'split',7:'split',8:'hit',9:'hit',10:'hit',11:'hit' },
-  '10': { 2:'stand',3:'stand',4:'stand',5:'stand',6:'stand',7:'stand',8:'stand',9:'stand',10:'stand',11:'stand' },
+const CHART_DECKS = [1, 2, 4, 6, 8]
+const MOVES = { H: 'hit', S: 'stand', P: 'split', D: 'double', d: 'double' }
+
+/** The chart for a table's settings: { hard, soft, pairs, houseEdgePct }. */
+export function chartFor(settings = {}) {
+  const want = settings.numDecks || 6
+  const decks = CHART_DECKS.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a))
+  return CHARTS[`${decks}-${settings.dealerHitsSoft17 ? 'H17' : 'S17'}-${settings.peekOnTen ? 'peek' : 'nopeek'}`]
 }
 
-export const SOFT_STRATEGY = {
-  20: { 2:'stand',3:'stand',4:'stand',5:'stand',6:'stand',7:'stand',8:'stand',9:'stand',10:'stand',11:'stand' },
-  19: { 2:'stand',3:'stand',4:'stand',5:'stand',6:'double',7:'stand',8:'stand',9:'stand',10:'stand',11:'stand' },
-  18: { 2:'double',3:'double',4:'double',5:'double',6:'double',7:'stand',8:'stand',9:'hit',10:'hit',11:'hit' },
-  17: { 2:'hit',3:'double',4:'double',5:'double',6:'double',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  16: { 2:'hit',3:'hit',4:'double',5:'double',6:'double',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  15: { 2:'hit',3:'hit',4:'double',5:'double',6:'double',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  14: { 2:'hit',3:'hit',4:'hit',5:'double',6:'double',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  13: { 2:'hit',3:'hit',4:'hit',5:'double',6:'double',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-}
+/** One chart cell as a move name. kind: 'hard' | 'soft' | 'pairs'. */
+export const chartMove = (chart, kind, row, dealerVal) => MOVES[chart[kind][row][dealerVal - 2]]
 
-export const HARD_STRATEGY = {
-  17: { 2:'stand',3:'stand',4:'stand',5:'stand',6:'stand',7:'stand',8:'stand',9:'stand',10:'stand',11:'stand' },
-  16: { 2:'stand',3:'stand',4:'stand',5:'stand',6:'stand',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  15: { 2:'stand',3:'stand',4:'stand',5:'stand',6:'stand',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  14: { 2:'stand',3:'stand',4:'stand',5:'stand',6:'stand',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  13: { 2:'stand',3:'stand',4:'stand',5:'stand',6:'stand',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  12: { 2:'hit',3:'hit',4:'stand',5:'stand',6:'stand',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  11: { 2:'double',3:'double',4:'double',5:'double',6:'double',7:'double',8:'double',9:'double',10:'double',11:'hit' },
-  10: { 2:'double',3:'double',4:'double',5:'double',6:'double',7:'double',8:'double',9:'double',10:'hit',11:'hit' },
-  9:  { 2:'hit',3:'double',4:'double',5:'double',6:'double',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-  8:  { 2:'hit',3:'hit',4:'hit',5:'hit',6:'hit',7:'hit',8:'hit',9:'hit',10:'hit',11:'hit' },
-}
-
-// Mirrors strategy.py exactly: pairs → soft table → hard table.
-export function bestMove({ total, isSoft = false, isPair = false, pairRank = null }, dealerVal) {
+export function bestMove({ total, isSoft = false, isPair = false, pairRank = null }, dealerVal, settings = {}) {
+  const chart = chartFor(settings)
   if (isPair && pairRank) {
-    let rank = ['J', 'Q', 'K'].includes(pairRank) ? '10' : pairRank
-    if (PAIR_STRATEGY[rank]) return PAIR_STRATEGY[rank][dealerVal] || 'hit'
+    const rank = ['J', 'Q', 'K'].includes(pairRank) ? '10' : pairRank
+    return chartMove(chart, 'pairs', rank, dealerVal)
   }
-  if (isSoft) return (SOFT_STRATEGY[total] || {})[dealerVal] || 'hit'
-  if (total >= 17) return 'stand'
-  if (total <= 8) return 'hit'
-  return (HARD_STRATEGY[total] || {})[dealerVal] || 'hit'
+  if (total >= 21) return 'stand'
+  return chartMove(chart, isSoft ? 'soft' : 'hard', total, dealerVal)
 }
 
 // Card-string helpers ('K♥', '10♠', 'A♦' …)
