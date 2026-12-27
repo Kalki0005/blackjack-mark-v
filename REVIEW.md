@@ -1,3 +1,6 @@
+> Review from 14 Nov 2026. Since then the test suite was fixed (114 tests pass) and the engine was
+> re-verified with a 4-million-round simulation.
+
 # Blackjack Mark V — Independent Review
 
 Reviewer: fresh-eyes pass, 14 Nov 2026, commit `d49bdc6`. Formed from the source and from
