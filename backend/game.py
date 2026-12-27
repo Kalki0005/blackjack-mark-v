@@ -229,6 +229,7 @@ class Table:
     HAND = Hand
     MAX_HANDS = 4              # per seat, after splitting
     DEALER_STARTS_WITH = 2     # cards the dealer takes in the deal
+    SPLIT_ACES_ONE_CARD = True
     NATURAL = "Blackjack"
 
     def __init__(self, settings=None, is_public=False, host_name=None, room_name=None, is_solo=False):
@@ -266,7 +267,7 @@ class Table:
         except (TypeError, ValueError):
             decks = 6
         return {
-            "variant": one_of("variant", "classic", "pontoon"),
+            "variant": one_of("variant", "classic", "pontoon", "spanish21"),
             "numDecks": max(1, min(8, decks)),
             "dealerHitsSoft17": bool(settings.get("dealerHitsSoft17", False)),
             "peekOnTen": bool(settings.get("peekOnTen", False)),
@@ -790,7 +791,7 @@ class Table:
 
         elif action == "split":
             current_seat.player.deduct(current_hand.bet)
-            was_aces = current_hand.cards[0].rank == 'A'
+            was_aces = current_hand.cards[0].rank == 'A' and self.SPLIT_ACES_ONE_CARD
             new_hand = self.HAND(bet=current_hand.bet)
             new_hand.from_split = True
             new_hand.from_split_aces = was_aces

@@ -21,18 +21,19 @@ export function TableScreen({
 }) {
   const { tableState, soloMode, roomCode, send } = room
   const view = tableView(tableState, profile)
-  const { gameState, isMyTurn, activeHand, learner, myBalance, pontoon } = view
+  const { gameState, isMyTurn, activeHand, learner, myBalance, variant } = view
+  const sideBets = !variant.noTens
 
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [chipPickerOpen, setChipPickerOpen] = useState(false)
   const [cutOpen, setCutOpen] = useState(false)
   const { toast, showToast, copyText } = useToast()
 
-  // Pontoon has no side bets, so chips can only go on the main bet.
+  // The games without 10s have no side bets, so chips can only go on the main bet.
   const { setActiveTab } = bets
-  useEffect(() => { if (pontoon) setActiveTab('main') }, [pontoon, setActiveTab])
-  const pp = pontoon ? 0 : bets.pp
-  const t3 = pontoon ? 0 : bets.t3
+  useEffect(() => { if (!sideBets) setActiveTab('main') }, [sideBets, setActiveTab])
+  const pp = sideBets ? bets.pp : 0
+  const t3 = sideBets ? bets.t3 : 0
 
   // ── What the player can do ────────────────────────────────────────
 
@@ -81,7 +82,7 @@ export function TableScreen({
       {/* themed studio backdrop — sharp behind the table, dark toward the felt */}
       <div className="table-bg" style={{ backgroundImage: `url('${backdropUrl}')` }} />
 
-      <TableStage view={view} theme={theme} shoeSize={(tableState?.settings?.numDecks || 6) * (pontoon ? 48 : 52)} username={profile?.username}
+      <TableStage view={view} theme={theme} shoeSize={(tableState?.settings?.numDecks || 6) * (variant.noTens ? 48 : 52)} username={profile?.username}
         bets={bets} queued={queued} dealStep={dealStepFor(settings.dealSpeed)}
         onToggleSeat={toggleSeat} onQuickAction={quickAction} />
 
@@ -90,7 +91,7 @@ export function TableScreen({
           onReload={reload} onLobby={onLobby} onClose={() => setOptionsOpen(false)} />
       )}
       {chipPickerOpen && (
-        <ChipPicker bets={bets} sideBets={!pontoon} onAddChip={addChip} onUndoChip={undoChip}
+        <ChipPicker bets={bets} sideBets={sideBets} onAddChip={addChip} onUndoChip={undoChip}
           onLock={lockBets} onClose={() => setChipPickerOpen(false)} />
       )}
 
@@ -113,7 +114,7 @@ export function TableScreen({
         <DecisionDock tableState={tableState} activeHand={activeHand} playEv={playEv} onAction={submitAction} />
       )}
 
-      <TopBar title={pontoon ? 'Salon Privé Pontoon' : 'Salon Privé Blackjack'} roomCode={soloMode ? null : roomCode} gameMode={gameMode} setGameMode={setGameMode}
+      <TopBar title={`Salon Privé ${variant.name}`} roomCode={soloMode ? null : roomCode} gameMode={gameMode} setGameMode={setGameMode}
         onCopyCode={() => copyText(roomCode, 'Room code copied')}
         onOptions={() => setOptionsOpen(true)} onLobby={onLobby} />
 

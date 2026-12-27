@@ -1,3 +1,5 @@
+import { variantInfo } from './variants'
+
 // Everything the table screen shows that is worked out from the server's state.
 
 /** Seconds between cards in the initial deal. */
@@ -44,7 +46,7 @@ export function tableView(tableState, profile) {
   const activeSeat = seats.find(s => s.isActiveTurn)
 
   return {
-    pontoon: tableState?.settings?.variant === 'pontoon',
+    variant: variantInfo(tableState?.settings?.variant),
     dealerDealt: dealerCardsDealt(tableState),
     seats, dealer, gameState, activeHandIndex, mySeats, activeSeat,
     logs: tableState?.logs || [],

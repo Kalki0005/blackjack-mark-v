@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useToast } from '../hooks/useToast'
+import { VARIANTS } from '../lib/variants'
 
 const roomLink = (code) => `${window.location.origin}/?room=${code}`
 
@@ -8,6 +9,7 @@ export function CreateRoomScreen({ settings, visibility, setVisibility, createdR
   const [name, setName] = useState('')
   const [variant, setVariant] = useState('classic')
   const pontoon = variant === 'pontoon'
+  const spanish = variant === 'spanish21'
   const [theme, setTheme] = useState(settings.tableTheme || 'green')
   const [decks, setDecks] = useState(settings.numDecks || 6)
   const [hitsSoft17, setHitsSoft17] = useState(!!settings.dealerHitsSoft17)
@@ -16,7 +18,7 @@ export function CreateRoomScreen({ settings, visibility, setVisibility, createdR
   const { toast, copyText } = useToast()
 
   const create = () => onCreate({
-    settings: { ...settings, variant, tableTheme: theme, numDecks: decks, dealerHitsSoft17: hitsSoft17, peekOnTen: peekTen },
+    settings: { ...settings, variant, tableTheme: theme, numDecks: spanish ? (decks === 8 ? 8 : 6) : decks, dealerHitsSoft17: hitsSoft17, peekOnTen: peekTen },
     isPublic: visibility === 'public',
     name,
     bots,
@@ -48,15 +50,12 @@ export function CreateRoomScreen({ settings, visibility, setVisibility, createdR
           <>
             <div className="lh-card">
               <div className="lh-kicker">Game</div>
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { id: 'classic', label: 'Blackjack', desc: 'The classic game, with the rules you set below.' },
-                  { id: 'pontoon', label: 'Pontoon', desc: 'Genting rules: no 10s, every 21 wins, bonus 21s. No side bets.' },
-                ].map(v => (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {VARIANTS.map(v => (
                   <button key={v.id} onClick={() => setVariant(v.id)} aria-pressed={variant === v.id}
                     className={`py-3.5 px-4 rounded-xl border text-left transition-all ${variant === v.id ? 'border-[#c9a227] bg-[#c9a227]/12' : 'border-white/10 hover:border-white/25'}`}>
-                    <div className="text-white font-bold text-sm">{v.label}</div>
-                    <div className="text-[11px] text-white/40 mt-0.5 leading-snug">{v.desc}</div>
+                    <div className="text-white font-bold text-sm">{v.name}</div>
+                    <div className="text-[11px] text-white/40 mt-0.5 leading-snug">{v.blurb}</div>
                   </button>
                 ))}
               </div>
@@ -106,22 +105,22 @@ export function CreateRoomScreen({ settings, visibility, setVisibility, createdR
                   <div className="lh-dim text-[11.5px] mt-0.5">Fewer decks favour the players (and the counters).</div>
                 </div>
                 <div className="pg-seg">
-                  {[1, 2, 4, 6, 8].map(n => (
+                  {(spanish ? [6, 8] : [1, 2, 4, 6, 8]).map(n => (
                     <button key={n} onClick={() => setDecks(n)}
-                      className={`pg-seg-opt ${decks === n ? 'pg-seg-opt--on' : ''}`}>{n}</button>
+                      className={`pg-seg-opt ${(spanish && decks < 6 ? 6 : decks) === n ? 'pg-seg-opt--on' : ''}`}>{n}</button>
                   ))}
                 </div>
               </div>
               <div className="pg-row">
                 <div className="pg-row-text">
                   <div className="text-white font-bold text-[13.5px]">Dealer hits soft 17</div>
-                  <div className="lh-dim text-[11.5px] mt-0.5">The meaner Vegas rule — adds ~0.2% house edge.</div>
+                  <div className="lh-dim text-[11.5px] mt-0.5">The meaner Vegas rule — adds ~{spanish ? '0.4' : '0.2'}% house edge.</div>
                 </div>
                 <button onClick={() => setHitsSoft17(v => !v)} className={`pg-toggle ${hitsSoft17 ? 'pg-toggle--on' : ''}`} role="switch" aria-checked={hitsSoft17}>
                   <span className="pg-toggle-knob" />
                 </button>
               </div>
-              <div className="pg-row">
+              {!spanish && <div className="pg-row">
                 <div className="pg-row-text">
                   <div className="text-white font-bold text-[13.5px]">Dealer checks for blackjack under a 10</div>
                   <div className="lh-dim text-[11.5px] mt-0.5">On: always split 8s, double 11 vs 10. Off: a late dealer blackjack takes split and doubled bets too.</div>
@@ -129,7 +128,7 @@ export function CreateRoomScreen({ settings, visibility, setVisibility, createdR
                 <button onClick={() => setPeekTen(v => !v)} className={`pg-toggle ${peekTen ? 'pg-toggle--on' : ''}`} role="switch" aria-checked={peekTen} aria-label="Dealer checks for blackjack under a 10">
                   <span className="pg-toggle-knob" />
                 </button>
-              </div></>}
+              </div>}</>}
             </div>
 
             <div className="lh-card">
