@@ -691,6 +691,7 @@ body {
   margin-bottom: 0;
   z-index: 5;
 }
+.seat-hands--tight { gap: 2px; transform: translateX(-50%) scale(0.72); transform-origin: 50% 100%; }
 
 /* ════════════════════════════════════════════════════════════════
    FULL-SCREEN HUD OVERLAYS (no frames — transparent text over the room)

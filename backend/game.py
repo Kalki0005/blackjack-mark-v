@@ -125,6 +125,8 @@ class Shoe:
 
 
 class Hand:
+    SAVED = ()                   # extra fields a variant adds to the JSON and snapshots
+
     def __init__(self, bet=0):
         self.cards = []
         self.bet = bet           # the player's own chips on this hand
@@ -137,6 +139,7 @@ class Hand:
         self.note = None         # short label for an unusual result ("5-card 21 pays 3:2")
         self.doubled = False
         self.surrendered = False
+        self.start = 0           # which of the seat's dealt hands it comes from
 
     def add(self, card):
         self.cards.append(card)
@@ -228,6 +231,7 @@ class Table:
     """The classic game. Variants subclass it (pontoon.py)."""
     RANKS = RANKS              # ranks in the shoe
     HAND = Hand
+    STARTING_HANDS = 1         # per seat, each with the seat's full bet
     MAX_HANDS = 4              # per seat, after splitting
     DEALER_STARTS_WITH = 2     # cards the dealer takes in the deal
     DEALER_FACE_UP = 1         # how many of those everyone can see
@@ -270,7 +274,7 @@ class Table:
         except (TypeError, ValueError):
             decks = 6
         return {
-            "variant": one_of("variant", "classic", "pontoon", "spanish21", "british", "freebet"),
+            "variant": one_of("variant", "classic", "pontoon", "spanish21", "british", "freebet", "switch"),
             "numDecks": max(1, min(8, decks)),
             "dealerHitsSoft17": bool(settings.get("dealerHitsSoft17", False)),
             "peekOnTen": bool(settings.get("peekOnTen", False)),
@@ -383,7 +387,7 @@ class Table:
         t3_bet = min(t3_bet, main_bet)
 
         num_seats = len(seat_numbers)
-        total_commitment = (main_bet + pp_bet + t3_bet) * num_seats
+        total_commitment = (main_bet * self.STARTING_HANDS + pp_bet + t3_bet) * num_seats
 
         existing = next((p for p in self.get_unique_players() if p.name == player_name), None)
         player = existing if existing else Player(player_name, current_balance)
@@ -473,14 +477,18 @@ class Table:
         self.player_stats.clear()
 
         for num in self.active_seat_numbers:
-            self.seats[num - 1].hands = [self.HAND(bet=self.seats[num - 1].bet)]
+            self.seats[num - 1].hands = [self.HAND(bet=self.seats[num - 1].bet)
+                                         for _ in range(self.STARTING_HANDS)]
+            for i, hand in enumerate(self.seats[num - 1].hands):
+                hand.start = i
             self.seats[num - 1].insurance_bet = 0
             self.seats[num - 1].sidebet_results = {"pp": None, "t3": None}
             self.init_player_stats(self.seats[num - 1].player.name)
 
         for i in range(2):
             for num in self.active_seat_numbers:
-                self.seats[num - 1].hands[0].add(self.deal_card())
+                for hand in self.seats[num - 1].hands:
+                    hand.add(self.deal_card())
             if i < self.DEALER_STARTS_WITH:
                 self.dealer_hand.add(self.deal_card())
 
@@ -508,7 +516,7 @@ class Table:
         affordable = []
         for num in self.active_seat_numbers:
             seat = self.seats[num - 1]
-            cost = seat.bet + seat.perfect_pairs_amount + seat.twentyone_plus_3_amount
+            cost = seat.bet * self.STARTING_HANDS + seat.perfect_pairs_amount + seat.twentyone_plus_3_amount
             if seat.player.can_afford(cost):
                 seat.player.deduct(cost)
                 affordable.append(num)
@@ -573,6 +581,9 @@ class Table:
     # INSURANCE PHASE
     # ----------------------------------------------------------------
 
+    def _insurance_cost(self, seat):
+        return seat.bet * self.STARTING_HANDS // 2
+
     def buy_insurance(self, seat_number, wants_insurance):
         if self.game_state != "insurance":
             return
@@ -591,7 +602,7 @@ class Table:
         seat = self.seats[seat_number - 1]
         wants_insurance = bool(wants_insurance)
         if wants_insurance:
-            cost = seat.bet // 2
+            cost = self._insurance_cost(seat)
             if seat.player.can_afford(cost):
                 seat.player.deduct(cost)
                 seat.insurance_bet = cost
@@ -642,6 +653,8 @@ class Table:
             current_seat = self.seats[curr_num - 1]
             current_hand = current_seat.hands[self.current_hand_idx]
 
+            if self._open_choice(current_seat):
+                return
             if current_hand.is_blackjack():
                 self.log(f"S{current_seat.number} {self.NATURAL}!")
                 self.advance_indices()
@@ -653,6 +666,10 @@ class Table:
             else:
                 return
         self.finish_playing_phase()
+
+    def _open_choice(self, seat):
+        """True while the seat must decide something before playing its hands."""
+        return False
 
     def advance_indices(self):
         curr_num = self.active_seat_numbers[self.current_seat_turn_idx]
@@ -672,6 +689,10 @@ class Table:
 
     ACTIONS = ("hit", "stand", "double", "split")
 
+    def _hand_count(self, seat, hand):
+        """How many hands count towards MAX_HANDS when this one is split."""
+        return len(seat.hands)
+
     def _legal_actions(self, seat, hand):
         """The moves the engine will actually perform for this hand now."""
         legal = {"stand"}
@@ -681,7 +702,7 @@ class Table:
         can_pay = seat.player.can_afford(hand.bet)
         if len(hand.cards) == 2 and can_pay:
             legal.add("double")
-        if len(seat.hands) < self.MAX_HANDS and hand.can_split() and can_pay:
+        if self._hand_count(seat, hand) < self.MAX_HANDS and hand.can_split() and can_pay:
             legal.add("split")
         return legal
 
@@ -899,6 +920,10 @@ class Table:
         idx = f"H{seat.hands.index(hand) + 1}" if len(seat.hands) > 1 else ""
         self.log(f"S{seat.number}{idx} {text}")
 
+    def _mistake_outcome(self, seat, hand, mistake):
+        """How what the mistake was about turned out."""
+        return hand.outcome
+
     def resolve_game(self):
         self.log(f"--- Round Over — Dealer: {self.dealer_hand.total()} ---")
 
@@ -911,6 +936,8 @@ class Table:
             for hand in seat.hands:
                 if hand.outcome is None:           # not already paid mid-round
                     self._pay(seat, hand, *self._judge(hand))
+
+            for hand in seat.hands:
                 outcome = hand.outcome
                 stats["total_earned"] += hand.payout - hand.bet
 
@@ -926,9 +953,10 @@ class Table:
                 # Finalize mistake records with outcome
                 if hasattr(hand, 'pending_mistakes') and hand.pending_mistakes:
                     for mis in hand.pending_mistakes:
-                        mis["hand_outcome"] = outcome.upper()
+                        result = self._mistake_outcome(seat, hand, mis)
+                        mis["hand_outcome"] = result.upper()
                         stats["mistakes_count"] += 1
-                        if outcome in ["win", "blackjack"]:
+                        if result in ["win", "blackjack"]:
                             stats["lucky_mistakes_count"] += 1
                         stats["mistakes_history"].append(mis)
                         self.round_mistakes.append({**mis, "username": player_name})
@@ -1087,6 +1115,9 @@ class Table:
                     hand.note = h_data.get("note")
                     hand.doubled = h_data.get("doubled", False)
                     hand.surrendered = h_data.get("surrendered", False)
+                    for name in hand.SAVED:
+                        if name in h_data:
+                            setattr(hand, name, h_data[name])
                     for c_str in h_data.get("cards", []):
                         card = cls._parse_card(c_str)
                         if card:
@@ -1136,13 +1167,15 @@ class Table:
                     "canStand": "stand" in legal,
                     "canSurrender": "surrender" in legal,
                     "canRescue": "rescue" in legal,
+                    "canSwitch": "switch" in legal,
                     "doubled": h.doubled,
                     "surrendered": h.surrendered,
                     "fromSplit": h.from_split,
                     "fromSplitAces": h.from_split_aces,
                     "outcome": h.outcome,
                     "payout": h.payout,
-                    "note": h.note
+                    "note": h.note,
+                    **{name: getattr(h, name) for name in h.SAVED},
                 })
 
             is_active_turn = False
@@ -1160,6 +1193,7 @@ class Table:
                 "ppBet": seat.perfect_pairs_amount,
                 "t3Bet": seat.twentyone_plus_3_amount,
                 "insuranceBet": seat.insurance_bet,
+                "insuranceCost": self._insurance_cost(seat),
                 "ppDisplay": seat.sidebet_results["pp"] if seat.sidebet_results.get("pp") is not None else seat.perfect_pairs_amount,
                 "t3Display": seat.sidebet_results["t3"] if seat.sidebet_results.get("t3") is not None else seat.twentyone_plus_3_amount,
                 "sidebetResults": seat.sidebet_results,
@@ -1235,7 +1269,9 @@ class Table:
                             "bustIfHit": round(bust_p * 100, 1) if "hit" in values else None,
                             # null when standing is not allowed (Pontoon, below 12)
                             "winIfStand": as_pct(values["stand"]) if "stand" in values else None,
-                            "optimalPlay": as_pct(values[suggestion]),
+                            # null for a choice about more than one hand (the switch)
+                            "optimalPlay": (as_pct(values[suggestion])
+                                            if values[suggestion].win is not None else None),
                             # Average result of each legal play, as % of the bet.
                             "evPct": {play: round(r.ev * 100, 1)
                                       for play, r in values.items()},

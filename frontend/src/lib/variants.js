@@ -1,6 +1,7 @@
 // The games on offer. `id` is the table's settings.variant. `fixedRules` means the
 // deck and dealer rules cannot be changed; `words` renames the plays; `decks` limits
-// the shoe, `alwaysPeeks` hides the peek setting, `h17Cost` is what soft 17 adds.
+// the shoe, `alwaysPeeks` hides the peek setting, `h17Cost` is what soft 17 adds,
+// `startHands` is the hands (and equal bets) per seat, `push22` marks a dealer 22 that ties.
 export const VARIANTS = [
   { id: 'classic', name: 'Blackjack', icon: '♠', sideBets: true, blurb: 'The classic game, with the rules you set below.' },
   {
@@ -22,15 +23,20 @@ export const VARIANTS = [
     words: { hit: 'Twist', stand: 'Stick', double: 'Buy' },
   },
   {
-    id: 'freebet', name: 'Free Bet Blackjack', icon: '★', sideBets: true, decks: [6, 8], alwaysPeeks: true, h17Cost: '0.3',
+    id: 'freebet', name: 'Free Bet Blackjack', icon: '★', sideBets: true, push22: true, decks: [6, 8], alwaysPeeks: true, h17Cost: '0.3',
     tagline: 'The house pays for your doubles and splits',
     blurb: 'Free doubles on 9, 10 and 11 and free splits, but a dealer 22 is only a push.',
+  },
+  {
+    id: 'switch', name: 'Blackjack Switch', icon: '⇄', startHands: 2, push22: true, decks: [6, 8], alwaysPeeks: true, h17Cost: '0.4',
+    tagline: 'Two hands, and you may swap their second cards',
+    blurb: 'Two hands with equal bets, and you may swap their second cards. Blackjack pays 1:1 and a dealer 22 is only a push. No side bets.',
   },
 ]
 
 export const variantInfo = (id) => VARIANTS.find(v => v.id === id) || VARIANTS[0]
 
-const PLAIN = { hit: 'Hit', stand: 'Stand', double: 'Double', split: 'Split', rescue: 'Rescue', surrender: 'Surrender' }
+const PLAIN = { hit: 'Hit', stand: 'Stand', double: 'Double', split: 'Split', rescue: 'Rescue', surrender: 'Surrender', switch: 'Switch', keep: 'Keep' }
 
 /** What a play is called in this game: playName('british', 'HIT') is 'Twist'. */
 export const playName = (id, play = '') => variantInfo(id).words?.[play.toLowerCase()] || PLAIN[play.toLowerCase()] || play

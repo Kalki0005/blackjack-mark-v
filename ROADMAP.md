@@ -93,7 +93,8 @@ Built on the solver, so strategy and the review work for every variant from day 
 >
 > **Rules researched:** see `PONTOON.md`; computed house edge 0.51% against a published 0.49%.
 > **Built** (27 December 2026): Pontoon and Spanish 21 (`SPANISH21.md`), each with solver, chart, table and lesson. British Pontoon
-> (`BRITISH_PONTOON.md`) followed the same way. Free Bet Blackjack (`FREE_BET.md`) too. Next: Blackjack Switch or Double Exposure.
+> (`BRITISH_PONTOON.md`) followed the same way. Free Bet Blackjack (`FREE_BET.md`) and Blackjack Switch
+> (`BLACKJACK_SWITCH.md`) too. Next: Double Exposure.
 
 ### Phase 6 — Dealer and premium presentation
 - Engine first emits an **ordered event list** (card to seat 3, hole card revealed, hand

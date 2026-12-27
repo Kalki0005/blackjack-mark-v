@@ -17,7 +17,7 @@ truth: multi-seat, multi-hand play, splits (up to 4 hands/seat, re-split 10s all
 double-down, insurance, and authentic peek rules (dealer peeks on an Ace up — insurance
 resolves and blackjack ends the round before you can double into it — but does NOT peek
 on a 10 up by default, exactly like Stake/Evolution; a setting turns that check on). Split aces get one card each and a 21 there
-is *not* blackjack. The engine was validated by **233 automated tests**
+is *not* blackjack. The engine was validated by **261 automated tests**
 (`backend/tests.py`) and a **4-million-round simulation** (`backend/sim.py`).
 
 Strategy is computed, not typed in: `solver.py` works out the expected value of every play

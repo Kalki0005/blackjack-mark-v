@@ -62,8 +62,8 @@ export function TableScreen({
   const reload = () => send('reload_bankroll')
 
   const submitAction = (action) => {
-    if (action === 'hit') audio.playDeal()
-    if (['stand', 'surrender', 'rescue'].includes(action)) audio.playStand()
+    if (action === 'hit' || action === 'switch') audio.playDeal()
+    if (['stand', 'surrender', 'rescue', 'keep'].includes(action)) audio.playStand()
     if (action === 'double' || action === 'split') audio.playChip()
     send('submit_action', { action })
   }
@@ -75,7 +75,7 @@ export function TableScreen({
   const theme = tableState?.settings?.tableTheme || settings.tableTheme || 'green'
   const learning = gameMode === 'LEARNER'
   const playEv = learning && settings.showStrategyHints !== false ? learner?.evPct : null
-  const totalBet = view.betOnTable || (bets.selectedSeats.length * (bets.main + pp + t3))
+  const totalBet = view.betOnTable || (bets.selectedSeats.length * (bets.main * (variant.startHands || 1) + pp + t3))
 
   return (
     <div className="h-screen w-screen relative overflow-hidden font-sans table-room" data-theme={theme}>
@@ -111,7 +111,7 @@ export function TableScreen({
       {view.result && <ResultPopup result={view.result} delayMs={dealerRevealMs(view.dealer, view.dealerDealt)} />}
 
       {gameState === 'playing' && isMyTurn && (
-        <DecisionDock variant={variant} tableState={tableState} activeHand={activeHand} playEv={playEv} onAction={submitAction} />
+        <DecisionDock variant={variant} tableState={tableState} hands={view.activeSeat.hands} activeHand={activeHand} playEv={playEv} onAction={submitAction} />
       )}
 
       <TopBar title={`Salon Privé ${variant.name}`} roomCode={soloMode ? null : roomCode} gameMode={gameMode} setGameMode={setGameMode}

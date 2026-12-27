@@ -10,19 +10,12 @@ import json
 import os
 
 import free_bet_solver as solver
-from game import Hand, Table
+from game import Hand
+from push22 import Push22Table, card_values
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        "free_bet_charts.json"), encoding="utf-8") as _f:
     CHARTS = json.load(_f)
-
-
-def chart_key(decks, h17):
-    return f"{decks}-{'H17' if h17 else 'S17'}"
-
-
-def _values(hand):
-    return [1 if c.rank == 'A' else c.value() for c in hand.cards]
 
 
 class FreeBetHand(Hand):
@@ -30,24 +23,16 @@ class FreeBetHand(Hand):
         return len(self.cards) == 2 and self.cards[0].value() == self.cards[1].value()
 
 
-class FreeBetTable(Table):
+class FreeBetTable(Push22Table):
+    VARIANT = "freebet"
+    SOLVER = solver
+    CHARTS = CHARTS
     HAND = FreeBetHand
-
-    @staticmethod
-    def _normalize_settings(settings=None):
-        """6 or 8 decks; soft 17 is a choice; the dealer always checks."""
-        s = Table._normalize_settings(settings)
-        return {**s, "variant": "freebet", "peekOnTen": True,
-                "numDecks": 8 if s["numDecks"] == 8 else 6}
-
-    @property
-    def _limits(self):
-        return solver.rules(self.settings["numDecks"], self.settings["dealerHitsSoft17"])
 
     # -- free and paid bets -----------------------------------------------
 
     def _free_plays(self, hand):
-        values = _values(hand)
+        values = card_values(hand)
         plays = set()
         if solver.is_free_double(tuple(values)):
             plays.add("double")
@@ -101,14 +86,10 @@ class FreeBetTable(Table):
     # -- settling ----------------------------------------------------------
 
     def _judge(self, hand):
-        dealer = self.dealer_hand.total()
-        if dealer == solver.PUSH_22 and not hand.is_bust() and not hand.is_blackjack():
-            hand.note = "Dealer 22 pushes"
-            return "push", hand.bet, f"dealer 22 — push, ${hand.bet} back."
         outcome, payout, text = super()._judge(hand)
         if outcome == "win":
             payout = 2 * hand.bet + hand.free
-            text = f"wins {hand.total()}v{dealer} +${payout}"
+            text = f"wins {hand.total()}v{self.dealer_hand.total()} +${payout}"
         elif outcome == "loss" and hand.free and not hand.bet:
             text = "loses a free hand — it cost nothing."
         return outcome, payout, text
@@ -120,42 +101,11 @@ class FreeBetTable(Table):
         return solver.REAL if hand.bet else solver.FREE
 
     def _play_values(self, seat, hand, upcard):
-        return solver.evaluate(self._limits, _values(hand), upcard.value(), self._kind(hand),
+        return solver.evaluate(self._limits, card_values(hand), upcard.value(), self._kind(hand),
                                self._legal_actions(seat, hand), len(seat.hands))
 
-    def _recommended_action(self, seat, hand, upcard):
-        values = self._play_values(seat, hand, upcard)
-        return max(sorted(values), key=lambda p: values[p].ev)
-
-    def _bust_chance(self, hand, upcard):
-        return solver.bust_if_hit(self._limits, _values(hand), upcard.value())
-
-    def chart_play(self, hand, upcard, legal):
-        """What the printed chart says, or None when that play is not possible."""
-        s = self.settings
-        chart = CHARTS[chart_key(s["numDecks"], s["dealerHitsSoft17"])]
-        chart = chart["real" if hand.bet else "free"]
-        column = upcard.value() - 2
-        if "split" in legal and hand.can_split():
-            value = hand.cards[0].value()
-            if chart["pairs"]["A" if value == 11 else str(value)][column] == "P":
-                return "split"
-        code = chart["soft" if self._is_soft(hand) else "hard"][str(hand.total())][column]
-        order = {"H": ("hit",), "S": ("stand",), "D": ("double", "hit"), "d": ("double", "stand")}
-        return next((p for p in order[code] if p in legal), None)
-
-    CHART_ALLOWANCE = 0.02
-
-    def _is_mistake(self, hand, upcard, action, ev_loss):
-        # Following the chart is fine even where the exact cards say otherwise.
-        if ev_loss < self.CHART_ALLOWANCE:
-            legal = {"hit", "stand", "split"} | ({"double"} if len(hand.cards) == 2 else set())
-            if action == self.chart_play(hand, upcard, legal):
-                return False
-        return super()._is_mistake(hand, upcard, action, ev_loss)
-
-    def _mistake_rules(self):
-        return {"variant": "freebet"}
+    def _chart_for(self, hand):
+        return self._charts["real" if hand.bet else "free"]
 
     def _grade_action(self, seat, hand, upcard, action):
         mistake = super()._grade_action(seat, hand, upcard, action)

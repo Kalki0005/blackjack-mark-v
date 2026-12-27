@@ -1,7 +1,7 @@
 // Strategy for the Learning Hub, the move trainer and the post-game review.
 // The charts are GENERATED from the backend solver (backend/build_charts.py),
 // one per rule set, so what we teach always matches the table being played.
-import { CHARTS, NO_TENS_CHARTS, FREE_BET_CHARTS } from './strategyCharts.js'
+import { CHARTS, NO_TENS_CHARTS, FREE_BET_CHARTS, SWITCH_CHARTS } from './strategyCharts.js'
 import { variantInfo } from './variants.js'
 
 // Dealer value (A = 11).
@@ -24,9 +24,20 @@ export const chartMove = (chart, kind, row, dealerVal) => MOVES[chart[kind][row]
 export const noTensChart = (variant, settings = {}) => NO_TENS_CHARTS[variant === 'pontoon' ? 'pontoon'
   : `spanish21-${settings.numDecks === 8 ? 8 : 6}-${settings.dealerHitsSoft17 ? 'H17' : 'S17'}`]
 
+const shoeKey = (s) => `${s.numDecks === 8 ? 8 : 6}-${s.dealerHitsSoft17 ? 'H17' : 'S17'}`
+
 /** The two Free Bet charts for these settings: { houseEdgePct, real, free }. */
-export const freeBetChart = (settings = {}) =>
-  FREE_BET_CHARTS[`${settings.numDecks === 8 ? 8 : 6}-${settings.dealerHitsSoft17 ? 'H17' : 'S17'}`]
+export const freeBetChart = (settings = {}) => FREE_BET_CHARTS[shoeKey(settings)]
+
+/** Blackjack Switch: { hard, soft, pairs, points, values, ...edges } for these settings. */
+export const switchChart = (settings = {}) => SWITCH_CHARTS[shoeKey(settings)]
+
+/** What two cards are worth against a dealer card (2..11), in bets.
+ *  `dealt`: they came that way, so an ace and a ten are a blackjack. */
+export function switchWorth(chart, cards, dealerVal, dealt) {
+  const pair = cards.map(c => { const r = cardRank(c); return r === 'A' ? 1 : Number(r) || 10 }).sort((a, b) => a - b).join(',')
+  return dealt && pair === '1,10' ? 1 : Number(chart.values[pair].split(' ')[dealerVal - 2]) / 10000
+}
 
 /**
  * One cell of such a chart, for a hand of `cards` cards: { code, move, from },
@@ -181,7 +192,27 @@ function explainFreeBet(m) {
   return `${Hand} does better standing against ${up}. ${m.free_hand ? 'Even on a free bet, busting throws away a hand that could win.' : 'Another card is more likely to hurt it than help.'}`
 }
 
+/** Blackjack Switch: the swap itself, then plays where a dealer 22 is a push. */
+function explainSwitch(m) {
+  const { player_total: t, user_action: you, recommended_action: best } = m
+  const up = upcardLabel(m.dealer_upcard)
+  if (m.switch_hands) {
+    const text = (way) => m.switch_hands[way].map(h => h.map(cardRank).join('-')).join(' and ')
+    const better = best.toLowerCase(), worse = you.toLowerCase()
+    return `Against ${up}, ${text(better)} is worth more in total than ${text(worse)}. Add up what both hands are worth each way: one strong hand often makes up for a poor one.`
+  }
+  const hand = `${m.is_soft ? 'soft' : 'hard'} ${t}`
+  const Hand = hand[0].toUpperCase() + hand.slice(1)
+  if (best === 'SPLIT') return `Two hands starting from one of these cards each do better against ${up} than ${hand} played as one.`
+  if (best === 'DOUBLE') return `${Hand} is a clear favourite against ${up}, even with a dealer 22 only a push. Put the second bet out.`
+  if (you === 'DOUBLE') return `A dealer 22 is only a push here, so doubles need a bigger advantage than usual. ${Hand} against ${up} doesn't have it.`
+  if (you === 'SPLIT') return `Splitting puts out a second bet, and with a dealer 22 only a push it doesn't earn it back against ${up}.`
+  if (best === 'HIT') return `Standing on ${hand} needs the dealer to bust, and a dealer 22 is only a push here. That makes hitting better than at ordinary blackjack.`
+  return `${Hand} does better standing against ${up}. Another card is more likely to hurt it than help.`
+}
+
 export function explainMistake(m) {
+  if (m.variant === 'switch') return explainSwitch(m)
   if (m.variant === 'freebet') return explainFreeBet(m)
   if (m.variant === 'british') return explainBritish(m)
   if (variantInfo(m.variant).noTens) return explainNoTens(m)

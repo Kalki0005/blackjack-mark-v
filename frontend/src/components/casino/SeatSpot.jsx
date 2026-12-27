@@ -1,11 +1,16 @@
 import { CardRow } from './PlayingCard'
 import { ChipStack } from './CasinoChip'
+import { canPlay, seatStake } from '../../lib/tableView'
 
 const QUICK_ACTIONS = [
   { id: 'double', sym: '2×', cls: 'double' },
   { id: 'hit', sym: '+', cls: 'hit' },
   { id: 'stand', sym: '–', cls: 'stand' },
   { id: 'split', sym: '⑂', cls: 'split' },
+]
+const SWITCH_ACTIONS = [
+  { id: 'switch', sym: '⇄', cls: 'double' },
+  { id: 'keep', sym: '✓', cls: 'hit' },
 ]
 
 // A seat pinned onto a betting spot PRINTED on the felt. This widget draws no
@@ -15,7 +20,7 @@ const QUICK_ACTIONS = [
 // own printed ellipses.
 export function SeatSpot({ seat, isMe, activeHandIndex, isSelected, onSelect, selectable,
                           gameState, pendingAction, onQuickAction, betTrail = null,
-                          dealOrder = 0, dealCount = 0, dealStep = 0.16, isBot = false }) {
+                          dealOrder = 0, dealCount = 0, dealStep = 0.16, isBot = false, variant = {}, tight = false }) {
   const isActive = seat.isActiveTurn
   const isEmpty = !seat.isOccupied
   const hands = seat.hands || []
@@ -23,25 +28,21 @@ export function SeatSpot({ seat, isMe, activeHandIndex, isSelected, onSelect, se
   // Aggregate outcome once the round is resolved.
   const resolved = hands.length > 0 && hands.every(h => h.outcome != null)
   const totalReturn = hands.reduce((sum, h) => sum + (h.payout || 0), 0)
-  const totalBet = hands.reduce((sum, h) => sum + (h.bet || 0), 0) || seat.bet
+  const totalBet = seatStake(seat, variant)
   let mainResult = null
   if (resolved) {
-    if (hands.some(h => h.outcome === 'win' || h.outcome === 'blackjack')) mainResult = 'win'
+    if (variant.startHands > 1) mainResult = totalReturn > totalBet ? 'win' : totalReturn === totalBet ? 'push' : 'loss'
+    else if (hands.some(h => h.outcome === 'win' || h.outcome === 'blackjack')) mainResult = 'win'
     else if (hands.every(h => h.outcome === 'push')) mainResult = 'push'
     else mainResult = 'loss'
   }
 
-  const mainAmount = resolved ? totalReturn : (hands.length > 0 ? totalBet : seat.bet)
+  const mainAmount = resolved ? totalReturn : totalBet
 
   // Per-seat quick actions (queue while waiting, or play live on your turn).
   const turnHand = isActive ? hands[activeHandIndex] : hands[0]
   const showQuick = isMe && gameState === 'playing' && hands.length > 0 && !resolved
-  const avail = {
-    hit: turnHand?.canHit !== false,
-    stand: turnHand?.canStand !== false,
-    double: !!turnHand?.canDouble,
-    split: !!turnHand?.canSplit,
-  }
+  const choosing = !!turnHand?.canSwitch       // about both hands at once
 
   return (
     <div className={`seat-spot ${isActive ? 'seat-spot--active' : ''}`}
@@ -49,9 +50,9 @@ export function SeatSpot({ seat, isMe, activeHandIndex, isSelected, onSelect, se
       style={{ cursor: selectable ? 'pointer' : 'default' }}>
 
       {hands.length > 0 && (
-        <div className="seat-hands seat-hands--float">
+        <div className={`seat-hands seat-hands--float ${tight ? 'seat-hands--tight' : ''}`}>
           {hands.map((h, hIdx) => {
-            const isThisHand = isActive && hIdx === activeHandIndex
+            const isThisHand = isActive && (choosing || hIdx === activeHandIndex)
             const badgeClass = h.outcome === 'win' || h.outcome === 'blackjack'
               ? 'hand-badge--win'
               : h.outcome === 'loss'
@@ -92,8 +93,8 @@ export function SeatSpot({ seat, isMe, activeHandIndex, isSelected, onSelect, se
 
       {showQuick && (
         <div className="seat-actions" onClick={e => e.stopPropagation()}>
-          {QUICK_ACTIONS.map(a => {
-            const enabled = avail[a.id]
+          {(choosing ? SWITCH_ACTIONS : QUICK_ACTIONS).map(a => {
+            const enabled = canPlay(turnHand, a.id)
             const on = pendingAction === a.id
             return (
               <button key={a.id} disabled={!enabled}
