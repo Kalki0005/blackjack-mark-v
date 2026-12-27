@@ -1,0 +1,20 @@
+import { ActionBtn } from '../casino/ActionBtn'
+import { TurnClock } from './TurnClock'
+
+/** The four plays, over the dealer area so they never cover a hand. */
+export function DecisionDock({ tableState, activeHand, playEv, onAction }) {
+  return (
+    <div className="decision-dock">
+      <div className="decision-dock-label">Make Your Decision</div>
+      <div className="decision-timer">
+        <span className="text-xl font-display font-bold text-white z-10"><TurnClock tableState={tableState} /></span>
+      </div>
+      <div className="center-actions">
+        <ActionBtn label="Double" variant="double" icon="2×" disabled={!activeHand?.canDouble} ev={playEv?.double} onClick={() => onAction('double')} />
+        <ActionBtn label="Hit" variant="hit" icon="+" disabled={activeHand?.canHit === false} ev={playEv?.hit} onClick={() => onAction('hit')} />
+        <ActionBtn label="Stand" variant="stand" icon="−" ev={playEv?.stand} onClick={() => onAction('stand')} />
+        <ActionBtn label="Split" variant="split" icon="⑂" disabled={!activeHand?.canSplit} ev={playEv?.split} onClick={() => onAction('split')} />
+      </div>
+    </div>
+  )
+}
