@@ -17,6 +17,7 @@ const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 const DEFAULT_SETTINGS = {
   numDecks: 6,
   dealerHitsSoft17: false,
+  peekOnTen: false,
   countVisibility: 'always',
   showStrategyHints: true,
   showBustProb: true,
@@ -90,12 +91,17 @@ const SOCIAL_ERRORS = {
   discord_failed: 'Discord sign-in failed. Try again.',
 }
 
-function ActionBtn({ label, onClick, variant = 'default', disabled = false, icon }) {
+function ActionBtn({ label, onClick, variant = 'default', disabled = false, icon, ev }) {
   const map = { hit: 'hit', stand: 'stand', double: 'double', split: 'split', deal: 'deal', clear: 'deal', insurance: 'double', decline: 'stand', default: 'stand' }
   return (
     <button onClick={onClick} disabled={disabled}
       className={`action-btn action-btn--${map[variant] || 'stand'} ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}>
       {icon && <span className="btn-icon">{icon}</span>}<span>{label}</span>
+      {typeof ev === 'number' && (
+        <span className="text-[10px] font-semibold opacity-90 normal-case tracking-normal" title="Average result of this play, as a share of your bet">
+          {ev >= 0 ? '+' : '−'}{Math.abs(ev).toFixed(1)}%
+        </span>
+      )}
     </button>
   )
 }
@@ -139,6 +145,7 @@ export default function App() {
   const [createTheme, setCreateTheme] = useState('green')
   const [createDecks, setCreateDecks] = useState(6)
   const [createSoft17, setCreateSoft17] = useState(false)
+  const [createPeekTen, setCreatePeekTen] = useState(false)
   const [createBots, setCreateBots] = useState(0)
   // Join-screen filters
   const [joinSearch, setJoinSearch] = useState('')
@@ -226,7 +233,7 @@ export default function App() {
   // ── Socket ────────────────────────────────────────────────────────
 
   useEffect(() => {
-    socket = io('http://localhost:5000', { transports: ['websocket'] })
+    socket = io(API_BASE, { transports: ['websocket'] })
     socket.on('connect', () => setConnected(true))
     socket.on('disconnect', () => setConnected(false))
     socket.on('room_created', (data) => {
@@ -306,7 +313,7 @@ export default function App() {
     let cancelled = false
     const loadSettings = async () => {
       try {
-        const res = await fetch(`http://localhost:5000/api/settings/${userProfile.username}`)
+        const res = await fetch(`${API_BASE}/api/settings/${userProfile.username}`)
         if (!res.ok) return
         const data = await res.json()
         if (!cancelled) {
@@ -325,7 +332,7 @@ export default function App() {
     localStorage.setItem('bj_settings', JSON.stringify(next))
     if (!userProfile?.username) return
     try {
-      const res = await fetch(`http://localhost:5000/api/settings/${userProfile.username}`, {
+      const res = await fetch(`${API_BASE}/api/settings/${userProfile.username}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(next),
@@ -496,6 +503,7 @@ export default function App() {
     setCreateTheme(settings.tableTheme || 'green')
     setCreateDecks(settings.numDecks || 6)
     setCreateSoft17(!!settings.dealerHitsSoft17)
+    setCreatePeekTen(!!settings.peekOnTen)
     setCreateBots(0)
     setScreen('CREATE')
   }
@@ -510,7 +518,7 @@ export default function App() {
     pendingCreateShareRef.current = true
     socket.emit('create_room', {
       username: userProfile.username,
-      settings: { ...settings, tableTheme: createTheme, numDecks: createDecks, dealerHitsSoft17: createSoft17 },
+      settings: { ...settings, tableTheme: createTheme, numDecks: createDecks, dealerHitsSoft17: createSoft17, peekOnTen: createPeekTen },
       is_public: createVisibility === 'public',
       room_name: createName,
       bots: createBots,
@@ -656,6 +664,7 @@ export default function App() {
   const totalBet = seats.filter(s => s.playerName === userProfile?.username).reduce((sum, s) => sum + s.bet + (s.ppBet || 0) + (s.t3Bet || 0), 0)
     || (selectedSeats.length * (mainBet + ppBet + t3Bet))
   const showHints = settings.showStrategyHints !== false
+  const playEv = gameMode === 'LEARNER' && showHints ? learner?.evPct : null
   const activeHand = activeSeat?.hands?.[activeHandIndex]
 
   // Round result for the centre popup — derived entirely from hand payouts.
@@ -883,9 +892,13 @@ export default function App() {
 
   // ── SCREEN: STATIC SCREENS ────────────────────────────────────────
 
-  if (screen === 'THEORY') return <LearningHub onBack={() => setScreen('MENU')} />
+  if (screen === 'THEORY') return <LearningHub settings={settings} onBack={() => setScreen('MENU')} />
   if (screen === 'STATS') return <PlayerStats userProfile={{ ...userProfile, balance: myBalance || userProfile?.balance }} onBack={() => setScreen('MENU')} />
-  if (screen === 'SETTINGS') return <EngineSettings userProfile={userProfile} onBack={() => setScreen('MENU')} />
+  if (screen === 'SETTINGS') return <EngineSettings userProfile={userProfile} onBack={() => {
+    // That screen saves to localStorage and the server; pick the changes up here.
+    try { setSettings(JSON.parse(localStorage.getItem('bj_settings')) || DEFAULT_SETTINGS) } catch { /* keep current */ }
+    setScreen('MENU')
+  }} />
 
   // ── SCREEN: CREATE ROOM — dedicated page with per-room customization ──
 
@@ -956,6 +969,15 @@ export default function App() {
                   <div className="lh-dim text-[11.5px] mt-0.5">The meaner Vegas rule — adds ~0.2% house edge.</div>
                 </div>
                 <button onClick={() => setCreateSoft17(v => !v)} className={`pg-toggle ${createSoft17 ? 'pg-toggle--on' : ''}`} role="switch" aria-checked={createSoft17}>
+                  <span className="pg-toggle-knob" />
+                </button>
+              </div>
+              <div className="pg-row">
+                <div className="pg-row-text">
+                  <div className="text-white font-bold text-[13.5px]">Dealer checks for blackjack under a 10</div>
+                  <div className="lh-dim text-[11.5px] mt-0.5">On: always split 8s, double 11 vs 10. Off: a late dealer blackjack takes split and doubled bets too.</div>
+                </div>
+                <button onClick={() => setCreatePeekTen(v => !v)} className={`pg-toggle ${createPeekTen ? 'pg-toggle--on' : ''}`} role="switch" aria-checked={createPeekTen} aria-label="Dealer checks for blackjack under a 10">
                   <span className="pg-toggle-knob" />
                 </button>
               </div>
@@ -1368,10 +1390,10 @@ export default function App() {
             <span className="text-xl font-display font-bold text-white z-10">{decisionSeconds}</span>
           </div>
           <div className="center-actions">
-            <ActionBtn label="Double" variant="double" icon="2×" disabled={!activeHand?.canDouble} onClick={() => submitAction('double')} />
-            <ActionBtn label="Hit" variant="hit" icon="+" disabled={activeHand?.canHit === false} onClick={() => submitAction('hit')} />
-            <ActionBtn label="Stand" variant="stand" icon="−" onClick={() => submitAction('stand')} />
-            <ActionBtn label="Split" variant="split" icon="⑂" disabled={!activeHand?.canSplit} onClick={() => submitAction('split')} />
+            <ActionBtn label="Double" variant="double" icon="2×" disabled={!activeHand?.canDouble} ev={playEv?.double} onClick={() => submitAction('double')} />
+            <ActionBtn label="Hit" variant="hit" icon="+" disabled={activeHand?.canHit === false} ev={playEv?.hit} onClick={() => submitAction('hit')} />
+            <ActionBtn label="Stand" variant="stand" icon="−" ev={playEv?.stand} onClick={() => submitAction('stand')} />
+            <ActionBtn label="Split" variant="split" icon="⑂" disabled={!activeHand?.canSplit} ev={playEv?.split} onClick={() => submitAction('split')} />
           </div>
         </div>
       )}

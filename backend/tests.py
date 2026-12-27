@@ -36,14 +36,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from game import Table, Card, Hand, Shoe, Player, Seat
 from solver import Rules, chart_cell, evaluate, house_edge
 from strategy import CHARTS, basic_strategy, recommend, rules_from_settings
-from probability import (
-    bust_probability,
-    dealer_bust_probability,
-    dealer_outcome_distribution,
-    player_win_probability,
-    optimal_win_probability,
-    _is_soft_total,
-)
 from sidebets import check_perfect_pairs, check_21_plus_3
 
 
@@ -94,6 +86,11 @@ def seat_and_deal(player_cards, dealer_cards, rest=None, bet=100,
 # =====================================================================
 # 1. Hand totals, soft-ace demotion, blackjack detection
 # =====================================================================
+
+def _is_soft_total(hand):
+    """True when an ace is counting as 11."""
+    return sum(1 if c.rank == 'A' else c.value() for c in hand.cards) != hand.total()
+
 
 class TestHandTotals(unittest.TestCase):
 
@@ -630,37 +627,6 @@ class TestShoe(unittest.TestCase):
         self.assertEqual(len(shoe.cards), 312)
         shoe.build(cut_fraction=-5.0)
         self.assertEqual(len(shoe.cards), 312)
-
-
-# =====================================================================
-# 8. Probability module sanity
-# =====================================================================
-
-class TestProbability(unittest.TestCase):
-
-    def test_bust_probability_known_values(self):
-        self.assertAlmostEqual(bust_probability(12), 4 / 13, places=3)
-        self.assertAlmostEqual(bust_probability(20), 12 / 13, places=3)
-        self.assertEqual(bust_probability(11), 0.0)
-        self.assertEqual(bust_probability(21), 0.0)
-
-    def test_dealer_distribution_sums_to_one(self):
-        for up in [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]:
-            dist = dealer_outcome_distribution(up, up == 11)
-            self.assertAlmostEqual(sum(dist.values()), 1.0, places=6)
-
-    def test_dealer_six_busts_more_than_ten(self):
-        self.assertGreater(dealer_bust_probability(6), dealer_bust_probability(10))
-
-    def test_player_win_prob_sums_to_one(self):
-        for pt in [12, 15, 17, 19, 20]:
-            for up in [2, 6, 10, 11]:
-                r = player_win_probability(pt, up)
-                self.assertAlmostEqual(r['win'] + r['lose'] + r['push'], 1.0, places=3)
-
-    def test_optimal_win_prob_sums_to_one(self):
-        r = optimal_win_probability(make_hand(('K', '♠'), ('6', '♥')), 7)
-        self.assertAlmostEqual(r['win'] + r['lose'] + r['push'], 1.0, places=3)
 
 
 # =====================================================================

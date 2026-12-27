@@ -1107,10 +1107,11 @@ class Table:
                         reasoning_variants = {
                             "hit": ([f"Dealer {up_rank} is strong — standing loses long-term.",
                                      f"A {up_rank} makes 17+ too often. Your {p_total} has to improve.",
-                                     f"Standing on {p_total} into a {up_rank} is surrender — draw."]
+                                     f"Standing on {p_total} into a {up_rank} loses more — draw."]
                                     if upcard.value() >= 7 else
                                     [f"Your {p_total} is too low to win standing.",
-                                     f"{p_total} can't bust — take the free card.",
+                                     (f"{p_total} can't bust — take the free card." if bust_p == 0 else
+                                      f"A hit busts {p_total} only {bust_p:.0%} of the time — worth the card."),
                                      f"No total this small wins on its own. Build it."]),
                             "stand": ([f"Dealer {up_rank} is weak — let them bust.",
                                        f"The {up_rank} is a bust card. Make the dealer do the dying.",
@@ -1122,7 +1123,7 @@ class Table:
                             "double": [f"High EV total against a vulnerable dealer {up_rank} — maximize now.",
                                        f"You're the favourite vs a {up_rank}. Get the money in.",
                                        "Prime double: one strong card, twice the profit."],
-                            "split": ["Breaking up this pair opens two positive EV paths.",
+                            "split": ["Two fresh hands do better than this pair played as one.",
                                       "This pair plays far better as two fresh hands.",
                                       "Split — one awkward hand becomes two live ones."],
                         }

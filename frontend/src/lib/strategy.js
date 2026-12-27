@@ -53,9 +53,19 @@ export const DEALER_BUST_PCT = {
 
 // ── Severity + explanation for the assessment review ───────────────────────
 // m: { player_total, dealer_upcard, user_action, recommended_action,
-//      is_soft?, is_pair?, cards?, hand_outcome? }
+//      is_soft?, is_pair?, cards?, hand_outcome?,
+//      ev_loss?, ev_best?, ev_played?, ev_cost?, peek_on_ten? }
+
+// Severity by expected cost: the share of the bet the play gives away on
+// average. Records saved before the solver have no ev_loss and fall back to
+// the old rules of thumb below.
+const EV_BLUNDER = 0.10
+const EV_MISTAKE = 0.02
 
 export function classifyMistake(m) {
+  if (typeof m.ev_loss === 'number') {
+    return m.ev_loss >= EV_BLUNDER ? 'blunder' : m.ev_loss >= EV_MISTAKE ? 'mistake' : 'inaccuracy'
+  }
   const t = m.player_total
   const soft = !!m.is_soft
   const up = upcardValue(m.dealer_upcard)
@@ -101,11 +111,21 @@ export function explainMistake(m) {
   const up = upcardValue(m.dealer_upcard)
   const upLbl = upcardLabel(m.dealer_upcard)
   const you = m.user_action, best = m.recommended_action
-  const bust = BUST_IF_HIT[t]
+  const bust = soft ? null : BUST_IF_HIT[t] // one card can't bust a soft hand
   const dBust = DEALER_BUST_PCT[up]
   const handName = `${soft ? 'soft' : 'hard'} ${t}`
   const seed = `${you}|${best}|${t}|${up}|${soft}`
   const P = (variants) => pickPhrase(seed, variants)
+
+  // Without the peek under a 10, extra bets are lost to a late blackjack.
+  const lateBlackjack = up === 10 && m.peek_on_ten === false
+  if (lateBlackjack && you === 'SPLIT' && m.cards && cardRank(m.cards[0]) === '8') return P([
+    `At a table where the dealer checks for blackjack under a 10, you split 8s here. This table doesn't check, so when the dealer turns over an Ace you lose both bets instead of one. That is enough to make ${best.toLowerCase()} the cheaper play.`,
+    `"Always split 8s" assumes the dealer peeks. Here a hidden blackjack takes the second bet too, so against a 10 it costs less to ${best.toLowerCase()} the 16.`,
+  ])
+  if (lateBlackjack && you === 'DOUBLE' && t === 11) return P([
+    `11 vs 10 is a double when the dealer peeks. This table doesn't, so a hidden blackjack takes the doubled bet as well. Hitting keeps the same draw with less at risk.`,
+  ])
 
   if (best === 'SPLIT') {
     const r = m.cards ? cardRank(m.cards[0]) : null
@@ -114,8 +134,8 @@ export function explainMistake(m) {
       `Two Aces together are a clumsy 12; apart, each is the best starting card in the game. There is no upcard that makes keeping them right.`,
     ])
     if (r === '8') return P([
-      `16 is the worst total in blackjack. Splitting the 8s turns one terrible hand into two playable hands that each start from 8. Always split 8s.`,
-      `Nothing good ever happens to a 16. Two hands from 8 lose less (and win more) than one doomed hand from 16 — split 8s, always, everywhere.`,
+      `16 is the worst total in blackjack. Splitting the 8s turns one terrible hand into two playable hands that each start from 8. Against a ${upLbl}, that costs you less.`,
+      `Nothing good ever happens to a 16. Two hands from 8 lose less (and win more) than one doomed hand from 16 — so split them against a ${upLbl}.`,
     ])
     return P([
       `This pair plays better as two hands against a dealer ${upLbl}. Keeping it as ${handName} throws away the value the split creates.`,
