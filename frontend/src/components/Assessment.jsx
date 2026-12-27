@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { PlayingCard } from './casino/PlayingCard'
 import { classifyMistake, explainMistake, accuracyGrade, SEVERITY_META, upcardLabel } from '../lib/strategy'
+import { playName } from '../lib/variants'
 
 // Animated accuracy ring (SVG, chess.com-style)
 function AccuracyRing({ pct }) {
@@ -39,7 +40,7 @@ export function MistakeCard({ m, index }) {
         <span className="assess-sev-icon" style={{ color: sev.color, borderColor: sev.border }}>{sev.icon}</span>
         <span className="assess-mistake-title">
           {m.is_soft ? 'Soft' : m.is_pair ? 'Pair —' : 'Hard'} {m.is_pair && m.cards?.length === 2 ? `${m.cards.map(c => c.slice(0, -1)).join(' & ')}` : m.player_total}
-          <span className="assess-vs"> vs dealer {upcardLabel(m.dealer_upcard)}</span>
+          {m.dealer_upcard && <span className="assess-vs"> vs dealer {upcardLabel(m.dealer_upcard)}</span>}
         </span>
         <span className="assess-sev-label" style={{ color: sev.color }}>{sev.label}</span>
         <span className={`assess-outcome ${won ? 'assess-outcome--lucky' : push ? 'assess-outcome--push' : 'assess-outcome--lost'}`}>
@@ -60,18 +61,18 @@ export function MistakeCard({ m, index }) {
                 </div>
               </div>
             )}
-            <div className="assess-scene-hand">
+            {m.dealer_upcard && <div className="assess-scene-hand">
               <div className="assess-scene-lbl">Dealer showed</div>
               <PlayingCard cardStr={m.dealer_upcard} size="sm" />
-            </div>
+            </div>}
             <div className="assess-plays">
               <div className="assess-play">
                 <span className="assess-scene-lbl">You played</span>
-                <span className="assess-play-val" style={{ color: ACTION_COLOR[m.user_action] || '#fff' }}>{m.user_action}</span>
+                <span className="assess-play-val" style={{ color: ACTION_COLOR[m.user_action] || '#fff' }}>{playName(m.variant, m.user_action)}</span>
               </div>
               <div className="assess-play">
                 <span className="assess-scene-lbl">Best move</span>
-                <span className="assess-play-val assess-play-val--best">{m.recommended_action}</span>
+                <span className="assess-play-val assess-play-val--best">{playName(m.variant, m.recommended_action)}</span>
               </div>
             </div>
           </div>
@@ -80,7 +81,7 @@ export function MistakeCard({ m, index }) {
             <p className="assess-why">
               Average cost: <b style={{ color: sev.color }}>{(m.ev_loss * 100).toFixed(1)}% of the bet</b>
               {m.ev_cost >= 0.01 && <> (about ${m.ev_cost.toFixed(2)} here)</>}.
-              {' '}{m.recommended_action} averages {fmtEv(m.ev_best)}, {m.user_action} averages {fmtEv(m.ev_played)}.
+              {' '}{playName(m.variant, m.recommended_action)} averages {fmtEv(m.ev_best)}, {playName(m.variant, m.user_action)} averages {fmtEv(m.ev_played)}.
             </p>
           )}
           {won && (

@@ -143,7 +143,25 @@ function explainNoTens(m) {
   return `${hand[0].toUpperCase()}${hand.slice(1)} wins more often against ${up} by standing than the next card can add, even counting the instant win for a 21.`
 }
 
+/** British Pontoon: the dealer's cards are hidden, so only the hand's total and size matter. */
+function explainBritish(m) {
+  const { player_total: t, user_action: you, recommended_action: best } = m
+  const n = m.cards?.length || 2
+  const left = 5 - n
+  const hand = `${m.is_soft ? 'soft' : 'hard'} ${t}`
+  const Hand = hand[0].toUpperCase() + hand.slice(1)
+  const trick = `${left} more card${left === 1 ? '' : 's'} without going bust makes a five-card trick, which pays 2:1`
+  if (best === 'SPLIT') return `This pair does better as two hands than as ${hand}, and each one can still make a pontoon.`
+  if (you === 'SPLIT') return `Only aces and 8s are worth splitting here. This pair does better played as ${hand}.`
+  if (best === 'STAND') return `${Hand} with ${n} cards wins often enough to stop. Another card puts that at risk for a five-card trick that is too far away.`
+  if (best === 'DOUBLE') return left === 1 ? `With four cards, ${trick}. That is strong enough to buy instead of just twisting.`
+    : `${Hand} is a favourite with ${n} cards, so buy: you can still twist afterwards if the card is small.`
+  if (you === 'DOUBLE') return `${Hand} with ${n} cards isn't strong enough for a second bet. Twist and keep the stake where it is.`
+  return `${Hand} with ${n} cards should keep drawing: ${trick}, and the dealer wins every tie.`
+}
+
 export function explainMistake(m) {
+  if (m.variant === 'british') return explainBritish(m)
   if (variantInfo(m.variant).noTens) return explainNoTens(m)
   const t = m.player_total
   const soft = !!m.is_soft

@@ -110,7 +110,7 @@ snapshots without it restore with a fresh shoe and `runningCount` 0.
 
 ## 5. Settings schema (`Table._normalize_settings`)
 ```
-{ variant:"classic"|"pontoon"|"spanish21" /* pontoon: fixed 8 decks, H17, no peek; spanish21: 6 or 8 decks, always peeks */,
+{ variant:"classic"|"pontoon"|"spanish21"|"british" /* pontoon: fixed 8 decks, H17, no peek; spanish21: 6 or 8 decks, always peeks */,
   numDecks:int, dealerHitsSoft17:bool, peekOnTen:bool /* default false */,
   countVisibility:"always"|"hover"|"hidden",
   showStrategyHints:bool, showBustProb:bool, showWinProb:bool,
@@ -126,10 +126,13 @@ A variant is a subclass of `Table` that overrides its hooks (`_legal_actions`, `
 `finish_playing_phase`, `_play_values`, …), chosen by `settings.variant` through `variants.make_table`
 and `restore_table`. Always create tables through those two. Classic behaviour lives in `game.py` and
 must not change when a variant is added. Each variant ships its own solver, generated chart, rules file
-(`PONTOON.md`, `SPANISH21.md`) and Learning Hub lesson.
+(`PONTOON.md`, `SPANISH21.md`, `BRITISH_PONTOON.md`) and Learning Hub lesson.
 
 At a Pontoon table the dealer has one card (never `"?"`) until everyone has played, side bets are
 forced to 0, and insurance is settled when the dealer draws.
+
+At a British Pontoon table both dealer cards are `"?"` until everyone has played, there is no insurance,
+and mistake records have `dealer_upcard: null`. A doubled hand may go on hitting.
 
 ## 7. Invariants (QA guards these)
 - Money: bet deducted up front; win pays 2×, blackjack 2.5×, push 1×, double/split stake ×2.

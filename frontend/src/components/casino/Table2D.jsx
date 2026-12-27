@@ -189,11 +189,12 @@ const FELT_TEXT = {
   classic: ['BLACKJACK PAYS 3 TO 2', 'Dealer must stand on 17 and must draw to 16'],
   spanish21: ['BLACKJACK PAYS 3 TO 2', 'Every player 21 wins at once · Double on any number of cards'],
   pontoon: ['PONTOON PAYS 3 TO 2', 'Every player 21 wins at once · Dealer draws on soft 17'],
+  british: ['PONTOON PAYS 2 TO 1', 'Five cards without going bust also pay 2 to 1', 'DEALER WINS TIES'],
 }
 
 export function Table2D({ theme = 'green', variant = VARIANTS[0], shoeFill = 0.85, discardFill = 0.15, className = '', style }) {
   const t = THEMES[theme] || THEMES.green
-  const [headline, dealerRule] = FELT_TEXT[variant.id]
+  const [headline, dealerRule, bottomLine = 'INSURANCE PAYS 2 TO 1'] = FELT_TEXT[variant.id]
   const smoothShoe = useSmoothed(shoeFill)
   const smoothDiscard = useSmoothed(discardFill)
 
@@ -251,7 +252,7 @@ export function Table2D({ theme = 'green', variant = VARIANTS[0], shoeFill = 0.8
       </text>
       <text fontFamily="Georgia, serif" fontWeight="700" fill={t.text}>
         <textPath href="#arcIns" startOffset="50%" textAnchor="middle"
-          style={{ fontSize: 18, letterSpacing: '1.4px' }}>INSURANCE PAYS 2 TO 1</textPath>
+          style={{ fontSize: 18, letterSpacing: '1.4px' }}>{bottomLine}</textPath>
       </text>
 
       {/* dealing shoe + discard rack */}
@@ -259,7 +260,7 @@ export function Table2D({ theme = 'green', variant = VARIANTS[0], shoeFill = 0.8
       <DiscardRack fill={smoothDiscard} />
 
       {/* 7 betting spots */}
-      {SEAT_ANCHORS.map((s) => <BetSpot key={s.seat} x={s.x} y={s.y} t={t} sideBets={!variant.noTens} />)}
+      {SEAT_ANCHORS.map((s) => <BetSpot key={s.seat} x={s.x} y={s.y} t={t} sideBets={!!variant.sideBets} />)}
     </svg>
   )
 }

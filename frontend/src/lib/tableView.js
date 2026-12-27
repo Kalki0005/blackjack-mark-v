@@ -1,5 +1,8 @@
 import { variantInfo } from './variants'
 
+/** What the server sends in place of a card nobody may see yet. */
+export const HIDDEN_CARD = '?'
+
 // Everything the table screen shows that is worked out from the server's state.
 
 /** Seconds between cards in the initial deal. */

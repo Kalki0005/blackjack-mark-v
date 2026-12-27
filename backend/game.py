@@ -229,8 +229,10 @@ class Table:
     HAND = Hand
     MAX_HANDS = 4              # per seat, after splitting
     DEALER_STARTS_WITH = 2     # cards the dealer takes in the deal
+    DEALER_FACE_UP = 1         # how many of those everyone can see
     SPLIT_ACES_ONE_CARD = True
     NATURAL = "Blackjack"
+    STANDS_ON, DOUBLES = "stands on", "doubles"        # words for the log
 
     def __init__(self, settings=None, is_public=False, host_name=None, room_name=None, is_solo=False):
         self.settings = self._normalize_settings(settings)
@@ -267,7 +269,7 @@ class Table:
         except (TypeError, ValueError):
             decks = 6
         return {
-            "variant": one_of("variant", "classic", "pontoon", "spanish21"),
+            "variant": one_of("variant", "classic", "pontoon", "spanish21", "british"),
             "numDecks": max(1, min(8, decks)),
             "dealerHitsSoft17": bool(settings.get("dealerHitsSoft17", False)),
             "peekOnTen": bool(settings.get("peekOnTen", False)),
@@ -483,7 +485,10 @@ class Table:
 
         self.log("Cards dealt.")
         self.resolve_sidebets()
+        self._open_play()
 
+    def _open_play(self):
+        """After the deal: insurance, the dealer's check, or straight to play."""
         if self.dealer_hand.cards[0].rank == 'A':
             self._open_insurance()
         elif self._dealer_blackjack_on_peek():
@@ -639,7 +644,7 @@ class Table:
             if current_hand.is_blackjack():
                 self.log(f"S{current_seat.number} {self.NATURAL}!")
                 self.advance_indices()
-            elif current_hand.total() >= 21:
+            elif self._is_finished(current_hand):
                 self.advance_indices()
             elif self._forced_stand(current_seat, current_hand):
                 self.log(f"S{current_seat.number} split aces — auto stand.")
@@ -655,6 +660,10 @@ class Table:
         if self.current_hand_idx >= len(current_seat.hands):
             self.current_seat_turn_idx += 1
             self.current_hand_idx = 0
+
+    def _is_finished(self, hand):
+        """No more plays: bust, or 21."""
+        return hand.total() >= 21
 
     def _forced_stand(self, seat, hand):
         """Split aces take one card each and that is all."""
@@ -770,12 +779,12 @@ class Table:
                 self.log(f"S{current_seat.number} busts ({current_hand.total()}).")
                 self.advance_indices()
                 self.skip_unplayable_hands()
-            elif current_hand.total() == 21:
+            elif self._is_finished(current_hand):
                 self.advance_indices()
                 self.skip_unplayable_hands()
 
         elif action == "stand":
-            self.log(f"S{current_seat.number} stands on {current_hand.total()}.")
+            self.log(f"S{current_seat.number} {self.STANDS_ON} {current_hand.total()}.")
             self.advance_indices()
             self.skip_unplayable_hands()
 
@@ -784,7 +793,7 @@ class Table:
             current_hand.bet *= 2
             current_hand.doubled = True
             current_hand.add(self.deal_card())
-            self.log(f"S{current_seat.number} doubles — {current_hand.total()}.")
+            self.log(f"S{current_seat.number} {self.DOUBLES} — {current_hand.total()}.")
             if current_hand.is_bust():
                 self.log(f"S{current_seat.number} busts on double.")
             self._after_double(current_seat, current_hand)
@@ -832,13 +841,16 @@ class Table:
     # DEALER & RESOLUTION
     # ----------------------------------------------------------------
 
-    def play_dealer(self):
-        self.log(f"Dealer reveals: {[str(c) for c in self.dealer_hand.cards]}")
-        while self.dealer_hand.total() < 17 or (
+    def _dealer_draws(self):
+        return self.dealer_hand.total() < 17 or (
             self.settings.get("dealerHitsSoft17") and
             self.dealer_hand.total() == 17 and
             self._is_soft(self.dealer_hand)
-        ):
+        )
+
+    def play_dealer(self):
+        self.log(f"Dealer reveals: {[str(c) for c in self.dealer_hand.cards]}")
+        while self._dealer_draws():
             self.dealer_hand.add(self.deal_card())
         self.log(f"Dealer stands on {self.dealer_hand.total()}.")
         self.game_state = "game_over"
@@ -973,9 +985,11 @@ class Table:
         mistakes are the player's own. Every client gets this, never to_json()."""
         view = dict(state or self.to_json())
         if self.game_state in ("insurance", "playing") and len(self.dealer_hand.cards) >= 2:
-            up, hole = self.dealer_hand.cards[:2]
-            view["dealerHand"] = {"cards": [str(up), self.HIDDEN_CARD], "total": up.value()}
-            view["cardCounting"] = self._count_view(self.running_count - hi_lo(hole))
+            shown = self.dealer_hand.cards[:self.DEALER_FACE_UP]
+            hidden = self.dealer_hand.cards[self.DEALER_FACE_UP:]
+            view["dealerHand"] = {"cards": [str(c) for c in shown] + [self.HIDDEN_CARD] * len(hidden),
+                                  "total": sum(c.value() for c in shown)}
+            view["cardCounting"] = self._count_view(self.running_count - sum(map(hi_lo, hidden)))
         panel = view["learnerPanel"]
         if panel and panel["activePlayer"] != name:
             view["learnerPanel"] = None

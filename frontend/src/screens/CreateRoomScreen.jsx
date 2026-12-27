@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useToast } from '../hooks/useToast'
-import { VARIANTS } from '../lib/variants'
+import { VARIANTS, variantInfo } from '../lib/variants'
 
 const roomLink = (code) => `${window.location.origin}/?room=${code}`
 
@@ -8,7 +8,7 @@ const roomLink = (code) => `${window.location.origin}/?room=${code}`
 export function CreateRoomScreen({ settings, visibility, setVisibility, createdRoom, onCreate, onEnterTable, onBack }) {
   const [name, setName] = useState('')
   const [variant, setVariant] = useState('classic')
-  const pontoon = variant === 'pontoon'
+  const { fixedRules } = variantInfo(variant)
   const spanish = variant === 'spanish21'
   const [theme, setTheme] = useState(settings.tableTheme || 'green')
   const [decks, setDecks] = useState(settings.numDecks || 6)
@@ -50,7 +50,7 @@ export function CreateRoomScreen({ settings, visibility, setVisibility, createdR
           <>
             <div className="lh-card">
               <div className="lh-kicker">Game</div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {VARIANTS.map(v => (
                   <button key={v.id} onClick={() => setVariant(v.id)} aria-pressed={variant === v.id}
                     className={`py-3.5 px-4 rounded-xl border text-left transition-all ${variant === v.id ? 'border-[#c9a227] bg-[#c9a227]/12' : 'border-white/10 hover:border-white/25'}`}>
@@ -96,10 +96,10 @@ export function CreateRoomScreen({ settings, visibility, setVisibility, createdR
                   ))}
                 </div>
               </div>
-              {pontoon && (
-                <p className="lh-dim text-[11.5px] mt-3">Pontoon always uses 8 decks without 10s, and the dealer hits soft 17.</p>
+              {fixedRules && (
+                <p className="lh-dim text-[11.5px] mt-3">{fixedRules}</p>
               )}
-              {!pontoon && <><div className="pg-row">
+              {!fixedRules && <><div className="pg-row">
                 <div className="pg-row-text">
                   <div className="text-white font-bold text-[13.5px]">Decks in the shoe</div>
                   <div className="lh-dim text-[11.5px] mt-0.5">Fewer decks favour the players (and the counters).</div>

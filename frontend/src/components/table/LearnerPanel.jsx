@@ -1,5 +1,7 @@
+import { playName } from '../../lib/variants'
+
 /** Learner mode's side panel: the count, the best play and the latest event. */
-export function LearnerPanel({ settings, counting, learner, logs }) {
+export function LearnerPanel({ variant, settings, counting, learner, logs }) {
   const showCount = settings.countVisibility !== 'hidden'
   const showHints = settings.showStrategyHints !== false
   return (
@@ -17,13 +19,13 @@ export function LearnerPanel({ settings, counting, learner, logs }) {
       {showHints && learner && (
         <div className="hud-r-block">
           <div className="hud-r-title">Optimal Play</div>
-          <div className="hud-r-suggestion">{learner.suggestion}</div>
+          <div className="hud-r-suggestion">{playName(variant.id, learner.suggestion)}</div>
           <div className="hud-r-reason">{learner.reasoning}</div>
           {settings.showBustProb !== false && learner.bustIfHit != null && (
-            <div className="hud-line"><span className="hud-lbl">Bust if hit</span><span className="hud-val text-red-300">{learner.bustIfHit}%</span></div>
+            <div className="hud-line"><span className="hud-lbl">Bust if you {playName(variant.id, 'hit').toLowerCase()}</span><span className="hud-val text-red-300">{learner.bustIfHit}%</span></div>
           )}
           {settings.showWinProb !== false && learner.winIfStand && (
-            <div className="hud-line"><span className="hud-lbl">Win if stand</span><span className="hud-val text-emerald-300">{learner.winIfStand.win}%</span></div>
+            <div className="hud-line"><span className="hud-lbl">Win if you {playName(variant.id, 'stand').toLowerCase()}</span><span className="hud-val text-emerald-300">{learner.winIfStand.win}%</span></div>
           )}
           {learner.optimalPlay && (
             <div className="hud-line"><span className="hud-lbl">Optimal W/L/P</span>

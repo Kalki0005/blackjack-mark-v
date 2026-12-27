@@ -1,3 +1,5 @@
+import { HIDDEN_CARD } from '../../lib/tableView'
+
 const SUIT_COLOR = { '♠': 'black', '♣': 'black', '♥': 'red', '♦': 'red' }
 
 // ── Pip layouts (viewBox 0 0 100 140) ──────────────────────────────────────
@@ -131,7 +133,7 @@ export function CardRow({
           key={`${c}-${i}`}
           cardStr={c}
           size={size}
-          hidden={hideSecond && i === 1}
+          hidden={(hideSecond && i === 1) || c === HIDDEN_CARD}
           dealAnim={dealAnim}
           style={{ animationDelay: `${delayFor(i)}s`, marginLeft: i === 0 ? 0 : '-14px', zIndex: i }}
         />

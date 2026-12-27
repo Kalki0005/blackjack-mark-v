@@ -92,7 +92,8 @@ Built on the solver, so strategy and the review work for every variant from day 
 > down, twist/stick/buy, five-card trick) comes later.
 >
 > **Rules researched:** see `PONTOON.md`; computed house edge 0.51% against a published 0.49%.
-> **Built** (27 December 2026): Pontoon and Spanish 21 (`SPANISH21.md`), each with solver, chart, table and lesson. Next: British Pontoon.
+> **Built** (27 December 2026): Pontoon and Spanish 21 (`SPANISH21.md`), each with solver, chart, table and lesson. British Pontoon
+> (`BRITISH_PONTOON.md`) followed the same way. Next: Free Bet, Switch or Double Exposure.
 
 ### Phase 6 — Dealer and premium presentation
 - Engine first emits an **ordered event list** (card to seat 3, hole card revealed, hand

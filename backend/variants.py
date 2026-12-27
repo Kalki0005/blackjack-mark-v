@@ -1,10 +1,12 @@
 """Which Table class plays which game. Create and restore tables through here."""
 
+from british_pontoon import BritishPontoonTable
 from game import Table
 from pontoon import PontoonTable
 from spanish21 import Spanish21Table
 
-TABLES = {"classic": Table, "pontoon": PontoonTable, "spanish21": Spanish21Table}
+TABLES = {"classic": Table, "pontoon": PontoonTable, "spanish21": Spanish21Table,
+          "british": BritishPontoonTable}
 
 
 def _table_class(settings):
