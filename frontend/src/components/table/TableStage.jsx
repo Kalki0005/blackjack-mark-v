@@ -37,8 +37,10 @@ export function TableStage({ view, theme, shoeSize, username, bets, queued, deal
           const seatResolved = (seat.hands?.length || 0) > 0 && seat.hands.every(h => h.outcome != null)
           // Only show the physical chip trail while it matches the live bet
           // (doubles/splits/rejoins fall back to a clean decomposition).
-          const liveBet = seatStake(seat)
+          const liveBet = seatStake(seat, variant)
           const trailOk = seatIsMine && sumChips(bets.chips.main) === liveBet
+          // Two hands per seat do not fit between neighbours at full size.
+          const tight = variant.startHands > 1 && seats.some(s => Math.abs(s.number - num) === 1 && s.hands?.length > 0)
           // vector from this seat back to the shoe — cards fly in along it
           const ddx = `${(SHOE_ANCHOR.xPct - anchor.xPct).toFixed(1)}vw`
           const ddy = `${((SHOE_ANCHOR.yPct - anchor.yPct) * 0.5625).toFixed(1)}vw`
@@ -47,6 +49,8 @@ export function TableStage({ view, theme, shoeSize, username, bets, queued, deal
               <div className="seat-anchor" style={{ left: `${anchor.xPct}%`, top: `${anchor.yPct}%`, '--ddx': ddx, '--ddy': ddy }}>
                 <SeatSpot
                   seat={seat}
+                  variant={variant}
+                  tight={tight}
                   isMe={seatIsMine}
                   activeHandIndex={activeHandIndex}
                   isSelected={bets.selectedSeats.includes(num)}
@@ -94,7 +98,7 @@ export function TableStage({ view, theme, shoeSize, username, bets, queued, deal
                   <span className="text-white/70">{dealer.cards[0] === HIDDEN_CARD ? 'Hidden' : dealer.cards[0]}</span>
                 ) : (
                   <span className={dealer.total > 21 ? 'text-red-400' : 'text-white'}>
-                    {dealer.total === 22 && variant.id === 'freebet' ? '22 pushes' : dealer.total > 21 ? `Bust ${dealer.total}` : dealer.total}
+                    {dealer.total === 22 && variant.push22 ? '22 pushes' : dealer.total > 21 ? `Bust ${dealer.total}` : dealer.total}
                   </span>
                 )}
               </div>

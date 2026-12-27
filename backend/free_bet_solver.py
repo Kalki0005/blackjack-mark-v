@@ -97,6 +97,15 @@ class _Upcard(solver._Upcard):
         self._dealer[removed] = dist
         return dist
 
+    # Who pays for a double or a split. Blackjack Switch changes these two.
+    @staticmethod
+    def double_stake(cards, kind):
+        return doubled(cards, kind)
+
+    @staticmethod
+    def split_kind(rank):
+        return FREE if is_free_split(rank) else REAL
+
     # -- one hand, carrying `kind` = (real, free) units ---------------------
 
     def stand(self, cards, gone=(), kind=REAL):
@@ -131,14 +140,14 @@ class _Upcard(solver._Upcard):
         return r
 
     def double(self, cards, gone=(), kind=REAL):
-        stake = doubled(cards, kind)
+        stake = self.double_stake(cards, kind)
         return self._after_draw(cards, gone, lambda c, g: self.stand(c, g, stake))
 
     def split(self, rank, kind=REAL, hands=1):
         """Splitting a pair on a hand of `kind` when the seat has `hands` hands."""
         limits, ace = self.rules, rank == 1
         gone = (rank,)
-        new = FREE if is_free_split(rank) else REAL
+        new = self.split_kind(rank)
 
         def finish(cards, k):
             if ace and not limits.draw_split_aces:

@@ -24,7 +24,7 @@ change each member gets their own `state_update`. `room` is the 6-char code.
 | `leave_table` | `{room}` | Give up your seats but stay in the room. Only during `betting`. |
 | `leave_room` | `{room}` | Walk away at any time. Hands in play stand; seats are freed when the round ends. |
 | `execute_deal` | `{room, cut?}` | `cut` 0.05–0.95 cut fraction (math-neutral rotation) when a shuffle is pending. |
-| `submit_action` | `{room, action}` | `action ∈ {hit, stand, double, split}`, plus `rescue` and `surrender` at a Pontoon or Spanish 21 table. Only the player whose turn it is. Anything not legal for the hand right now (unknown verb, split on a non-pair or at 4 hands, double on 3+ cards or unaffordable) is a silent no-op and is **not** graded as a strategy mistake. Mistakes are graded against the best *legal* play ("double" unavailable → hit, or stand on soft 18/19). |
+| `submit_action` | `{room, action}` | `action ∈ {hit, stand, double, split}`, plus `rescue` and `surrender` at a Pontoon or Spanish 21 table and `switch`/`keep` at a Blackjack Switch table. Only the player whose turn it is. Anything not legal for the hand right now (unknown verb, split on a non-pair or at 4 hands, double on 3+ cards or unaffordable) is a silent no-op and is **not** graded as a strategy mistake. Mistakes are graded against the best *legal* play ("double" unavailable → hit, or stand on soft 18/19). |
 | `buy_insurance` | `{room, seat_number, wants_insurance}` | Exactly one decision per seat **in the round**; repeats and seats not in `activeSeatNumbers` are ignored. Unaffordable insurance counts as declined. The phase closes once every active seat has decided. Your own seats only. |
 | `clear_round` | `{room}` | Reset to `betting` for the next round. |
 | `reload_bankroll` | `{room}` | Tops balance up to $5,000 (only raises), seated or not, between rounds. |
@@ -111,7 +111,7 @@ snapshots without it restore with a fresh shoe and `runningCount` 0.
 
 ## 5. Settings schema (`Table._normalize_settings`)
 ```
-{ variant:"classic"|"pontoon"|"spanish21"|"british"|"freebet" /* pontoon: fixed 8 decks, H17, no peek; spanish21: 6 or 8 decks, always peeks */,
+{ variant:"classic"|"pontoon"|"spanish21"|"british"|"freebet"|"switch" /* pontoon: fixed 8 decks, H17, no peek; spanish21: 6 or 8 decks, always peeks */,
   numDecks:int, dealerHitsSoft17:bool, peekOnTen:bool /* default false */,
   countVisibility:"always"|"hover"|"hidden",
   showStrategyHints:bool, showBustProb:bool, showWinProb:bool,
@@ -127,7 +127,7 @@ A variant is a subclass of `Table` that overrides its hooks (`_legal_actions`, `
 `finish_playing_phase`, `_play_values`, …), chosen by `settings.variant` through `variants.make_table`
 and `restore_table`. Always create tables through those two. Classic behaviour lives in `game.py` and
 must not change when a variant is added. Each variant ships its own solver, generated chart, rules file
-(`PONTOON.md`, `SPANISH21.md`, `BRITISH_PONTOON.md`, `FREE_BET.md`) and Learning Hub lesson.
+(`PONTOON.md`, `SPANISH21.md`, `BRITISH_PONTOON.md`, `FREE_BET.md`, `BLACKJACK_SWITCH.md`) and Learning Hub lesson.
 
 At a Pontoon table the dealer has one card (never `"?"`) until everyone has played, side bets are
 forced to 0, and insurance is settled when the dealer draws.
@@ -138,6 +138,12 @@ and mistake records have `dealer_upcard: null`. A doubled hand may go on hitting
 At a Free Bet table a hand's `bet` is only the player's own chips and `free` is the house's: a win pays
 `2*bet + free`, a push returns `bet`, a loss nothing. `freePlays` lists which of the legal double/split
 the house pays for. Mistake records add `free_hand` and `free_plays`.
+
+At a Blackjack Switch table every seat is dealt two hands, each with the seat's `bet`, so a seat costs `2*bet`
+(`STARTING_HANDS`). A seat's turn opens with `switch` or `keep` (`canSwitch` on its first hand; the clock keeps),
+unless swapping would change nothing. Hands carry `choice` and `start` (which dealt hand they come from). The
+learner panel's `optimalPlay` is null for that choice, and its mistake record adds `switch_hands`.
+Every seat has `insuranceCost`, the price of insurance there.
 
 ## 7. Invariants (QA guards these)
 - Money: bet deducted up front; win pays 2×, blackjack 2.5×, push 1×, double/split stake ×2.

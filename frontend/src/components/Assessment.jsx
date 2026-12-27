@@ -25,7 +25,7 @@ function AccuracyRing({ pct }) {
   )
 }
 
-const ACTION_COLOR = { HIT: '#5be39a', STAND: '#ff8585', DOUBLE: '#f5b042', SPLIT: '#7fb2ff', RESCUE: '#e8d48b', SURRENDER: '#cbd5e1' }
+const ACTION_COLOR = { HIT: '#5be39a', STAND: '#ff8585', DOUBLE: '#f5b042', SPLIT: '#7fb2ff', RESCUE: '#e8d48b', SURRENDER: '#cbd5e1', SWITCH: '#f5b042', KEEP: '#5be39a' }
 
 const fmtEv = (ev) => `${ev >= 0 ? '+' : '−'}${Math.abs(ev * 100).toFixed(1)}%`
 
@@ -39,7 +39,7 @@ export function MistakeCard({ m, index }) {
       <button className="assess-mistake-head" onClick={() => setOpen(o => !o)}>
         <span className="assess-sev-icon" style={{ color: sev.color, borderColor: sev.border }}>{sev.icon}</span>
         <span className="assess-mistake-title">
-          {m.is_soft ? 'Soft' : m.is_pair ? 'Pair —' : 'Hard'} {m.is_pair && m.cards?.length === 2 ? `${m.cards.map(c => c.slice(0, -1)).join(' & ')}` : m.player_total}
+          {m.switch_hands ? 'Switch or keep' : m.is_soft ? 'Soft' : m.is_pair ? 'Pair —' : 'Hard'} {m.is_pair && m.cards?.length === 2 ? `${m.cards.map(c => c.slice(0, -1)).join(' & ')}` : m.switch_hands ? '' : m.player_total}
           {m.dealer_upcard && <span className="assess-vs"> vs dealer {upcardLabel(m.dealer_upcard)}</span>}
         </span>
         <span className="assess-sev-label" style={{ color: sev.color }}>{sev.label}</span>
@@ -51,16 +51,16 @@ export function MistakeCard({ m, index }) {
       {open && (
         <div className="assess-mistake-body">
           <div className="assess-scene">
-            {m.cards?.length > 0 && (
-              <div className="assess-scene-hand">
-                <div className="assess-scene-lbl">Your hand</div>
+            {(m.switch_hands?.keep || [m.cards || []]).filter(cards => cards.length > 0).map((cards, n) => (
+              <div key={n} className="assess-scene-hand">
+                <div className="assess-scene-lbl">{m.switch_hands ? `Hand ${n + 1}` : 'Your hand'}</div>
                 <div className="flex">
-                  {m.cards.map((c, i) => (
+                  {cards.map((c, i) => (
                     <PlayingCard key={`${c}-${i}`} cardStr={c} size="sm" style={{ marginLeft: i === 0 ? 0 : '-12px', zIndex: i }} />
                   ))}
                 </div>
               </div>
-            )}
+            ))}
             {m.dealer_upcard && <div className="assess-scene-hand">
               <div className="assess-scene-lbl">Dealer showed</div>
               <PlayingCard cardStr={m.dealer_upcard} size="sm" />

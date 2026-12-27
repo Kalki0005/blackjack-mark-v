@@ -2429,6 +2429,199 @@ class TestFreeBetSolver(unittest.TestCase):
                                0.31, delta=0.01)
 
 
+# =====================================================================
+# Blackjack Switch (BLACKJACK_SWITCH.md)
+# =====================================================================
+
+class TestSwitch(unittest.TestCase):
+
+    def play(self, first, second, dealer, rest, *actions, balance=100000, settings=None):
+        card = lambda s: Card(s[:-1], s[-1])
+        t = make_table({"variant": "switch", **(settings or {})})
+        t.add_player("P", [1], 100, 50, 50, current_balance=balance)
+        seq = [first[0], second[0], dealer[0], first[1], second[1], dealer[1], *rest]
+        t.shoe.cards = [card(c) for c in seq] + Shoe(6, t.RANKS).cards
+        t.shoe.cut_card_position = -10 ** 9
+        t.deal_initial()
+        seat = t.seats[0]
+        for a in actions:
+            self.assertIn(a, t._legal_actions(seat, seat.hands[t.current_hand_idx]))
+            t.execute_action("P", a)
+        return t, seat, seat.player.balance - balance
+
+    def cards(self, seat):
+        return [[c.rank for c in h.cards] for h in seat.hands]
+
+    def test_two_bets_and_no_side_bets(self):
+        _, seat, net = self.play(("K♠", "6♥"), ("5♠", "J♥"), ("6♦", "9♣"), [])
+        self.assertEqual((net, [h.bet for h in seat.hands]), (-200, [100, 100]))
+        t = make_table({"variant": "switch"})
+        t.add_player("P", [1], 100, 0, 0, current_balance=199)
+        self.assertFalse(t.seats[0].occupied)
+
+    def test_switch_swaps_the_second_cards(self):
+        t, seat, _ = self.play(("K♠", "6♥"), ("5♠", "J♥"), ("6♦", "9♣"), [], "switch")
+        self.assertEqual(self.cards(seat), [["K", "J"], ["5", "6"]])
+        self.assertIn("double", t._legal_actions(seat, seat.hands[0]))
+
+    def test_the_choice_comes_first_and_only_once(self):
+        t, seat, _ = self.play(("K♠", "6♥"), ("5♠", "J♥"), ("6♦", "9♣"), [])
+        self.assertEqual(t._legal_actions(seat, seat.hands[0]), {"switch", "keep"})
+        self.assertEqual(t._legal_actions(seat, seat.hands[1]), set())
+        self.assertEqual(t.default_action(), "keep")
+        t.execute_action("P", "hit")
+        self.assertEqual(self.cards(seat), [["K", "6"], ["5", "J"]])
+        t.execute_action("P", "keep")
+        self.assertEqual(t.default_action(), "stand")
+        t.execute_action("P", "switch")
+        self.assertEqual(self.cards(seat), [["K", "6"], ["5", "J"]])
+
+    def test_no_choice_when_it_changes_nothing(self):
+        for first, second in ((("K♠", "6♥"), ("5♠", "6♦")), (("K♠", "6♥"), ("Q♠", "5♦"))):
+            t, seat, _ = self.play(first, second, ("6♦", "9♣"), [])
+            self.assertIn("hit", t._legal_actions(seat, seat.hands[0]))
+
+    def test_dealt_blackjack_pays_even_money_and_beats_22(self):
+        # 20 v 22 is a push, so only the blackjack's 100 is won.
+        _, seat, net = self.play(("A♠", "K♥"), ("Q♠", "J♥"), ("6♦", "K♣"), ["6♣"], "stand")
+        self.assertEqual((net, seat.hands[0].outcome, seat.hands[1].note), (100, "blackjack", "Dealer 22 pushes"))
+
+    def test_a_blackjack_can_be_switched_away(self):
+        t, seat, _ = self.play(("A♠", "K♥"), ("J♠", "A♥"), ("6♦", "K♣"), [])
+        self.assertEqual(t._legal_actions(seat, seat.hands[0]), {"switch", "keep"})
+
+    def test_switched_21_is_not_a_blackjack(self):
+        # A-K made by the switch: 21, which a dealer 22 pushes.
+        _, seat, net = self.play(("A♠", "5♥"), ("9♠", "K♥"), ("6♦", "K♣"), ["6♣"], "switch", "stand")
+        self.assertEqual(self.cards(seat), [["A", "K"], ["9", "5"]])
+        self.assertFalse(seat.hands[0].is_blackjack())
+        self.assertEqual((net, seat.hands[0].outcome), (0, "push"))
+
+    def test_dealer_blackjack_takes_both_bets_before_the_switch(self):
+        t, _, net = self.play(("9♠", "K♥"), ("5♠", "6♥"), ("K♦", "A♣"), [])
+        self.assertEqual((t.game_state, net), ("game_over", -200))
+        _, _, net = self.play(("A♠", "K♥"), ("5♠", "6♥"), ("K♦", "A♣"), [])
+        self.assertEqual(net, -100)
+
+    def test_insurance_covers_both_bets(self):
+        t, seat, _ = self.play(("9♠", "K♥"), ("5♠", "6♥"), ("A♦", "K♣"), [])
+        self.assertEqual(t.to_json()["seats"][0]["insuranceCost"], 100)
+        t.buy_insurance(1, True)
+        self.assertEqual(seat.player.balance, 100000)
+
+    def test_each_dealt_hand_splits_up_to_four(self):
+        t, seat, _ = self.play(("8♠", "3♥"), ("8♥", "8♦"), ("6♦", "9♣"),
+                               ["8♣", "2♠", "8♠", "2♥", "8♦", "2♣"], "stand")
+        for hands in (3, 4, 5):
+            t.execute_action("P", "split")
+            self.assertEqual(len(seat.hands), hands)
+        self.assertEqual([h.start for h in seat.hands], [0, 1, 1, 1, 1])
+        self.assertNotIn("split", t._legal_actions(seat, seat.hands[1]))
+
+    def test_split_aces_get_one_card_and_no_second_split(self):
+        t, seat, _ = self.play(("A♠", "9♥"), ("K♠", "A♥"), ("6♦", "9♣"), ["A♣", "5♣"], "switch", "split")
+        self.assertEqual((t.current_hand_idx, self.cards(seat)), (2, [["A", "A"], ["A", "5"], ["K", "9"]]))
+
+    def test_every_seat_gets_its_own_choice(self):
+        t = make_table({"variant": "switch"})
+        t.add_player("P", [1, 2], 100, 0, 0)
+        cards = ["K♠", "5♠", "9♠", "7♠", "6♦", "6♥", "J♥", "2♥", "K♥", "9♣"]
+        t.shoe.cards = [Card(c[:-1], c[-1]) for c in cards] + Shoe(6, t.RANKS).cards
+        t.deal_initial()
+        for a in ("keep", "stand", "stand"):
+            t.execute_action("P", a)
+        self.assertEqual(t.current_seat_turn_idx, 1)
+        self.assertEqual(t._legal_actions(t.seats[1], t.seats[1].hands[0]), {"switch", "keep"})
+
+    def test_bad_switches_are_reviewed(self):
+        # 16 and 15 or 20 and 11: keeping is a large mistake.
+        t, _, _ = self.play(("K♠", "6♥"), ("5♠", "J♥"), ("6♦", "9♣"), ["5♦"], "keep", "stand", "stand")
+        m = t.round_mistakes[0]
+        self.assertEqual((m["recommended_action"], m["user_action"], m["hand_outcome"]), ("SWITCH", "KEEP", "LOSS"))
+        self.assertEqual(m["switch_hands"]["switch"], [["K♠", "J♥"], ["5♠", "6♥"]])
+        self.assertGreater(m["ev_loss"], 1)
+
+    def test_snapshot_round_trip(self):
+        for actions in ((), ("switch",)):
+            t, _, _ = self.play(("A♠", "5♥"), ("9♠", "K♥"), ("6♦", "K♣"), ["6♣"], *actions)
+            r = restore_table(json.loads(json.dumps(t.to_snapshot())))
+            self.assertEqual(r.to_snapshot(), t.to_snapshot())
+            self.assertEqual(r.seats[0].hands[0].choice, t.seats[0].hands[0].choice)
+
+    def test_money_invariant_over_many_rounds(self):
+        from sim import run_sim
+        result = run_sim(rounds=800, seed=5, settings={"variant": "switch"})
+        self.assertTrue(result["invariant_ok"], result)
+
+    def test_bots_play(self):
+        app = _import_app()
+        t = make_table({"variant": "switch"})
+        app._seed_bots(t, 3)
+        for _ in range(10):
+            t.deal_initial()
+            app._run_bots(t)
+            self.assertEqual(t.game_state, "game_over")
+            t.reset_round()
+            app._run_bots(t)
+
+
+class TestSwitchSolver(unittest.TestCase):
+
+    @staticmethod
+    def stored():
+        import build_charts
+        with open(build_charts.SWITCH_PATH, encoding="utf-8") as f:
+            return json.load(f)
+
+    def check_column(self, up):
+        import switch_solver
+        c = self.stored()["6-H17"]
+        i = switch_solver.UPCARDS.index(up)
+        _, _, values, chart = switch_solver.chart_part(switch_solver.rules(6, True), up)
+        self.assertEqual({f"{a},{b}": round(10000 * v) for (a, b), v in values.items()},
+                         {hand: int(row.split()[i]) for hand, row in c["values"].items()})
+        for kind, rows in chart.items():
+            self.assertEqual(rows, {row: codes[i] for row, codes in c[kind].items()})
+
+    def test_edges_and_points_follow_from_the_stored_values(self):
+        import build_charts
+        import switch_solver
+        with open(build_charts.JS_PATH, encoding="utf-8") as f:
+            self.assertIn(f"export const SWITCH_CHARTS = {json.dumps(self.stored(), indent=1)}\n", f.read())
+        c = self.stored()["6-H17"]
+        limits = switch_solver.rules(6, True)
+        values = {up: {tuple(map(int, h.split(","))): int(row.split()[i]) / 10000
+                       for h, row in c["values"].items()}
+                  for i, up in enumerate(switch_solver.UPCARDS)}
+        table = {row: list(map(int, p.split())) for row, p in c["points"].items()}
+        edge = -100 * sum(switch_solver.edge_for_upcard(limits, up, values[up]) for up in values)
+        by_points = -100 * sum(switch_solver.edge_by_points(limits, up, values[up], table) for up in values)
+        self.assertAlmostEqual(edge, c["houseEdgePct"], delta=0.003)
+        self.assertAlmostEqual(by_points, c["pointsEdgePct"], delta=0.003)
+        # Wizard of Odds: 0.58%.
+        self.assertAlmostEqual(c["houseEdgePct"], 0.58, delta=0.05)
+
+    def test_hand_values_match_the_published_ones(self):
+        # Wizard of Odds, Switch appendix 1, against 2..10 and an ace.
+        values = self.stored()["8-H17"]["values"]
+        for hand, published in {
+            "10,10": (0.4829, 0.5466, 0.5594, 0.5752, 0.5873, 0.7077, 0.7307, 0.7001, 0.5009, 0.5472),
+            "8,8": (-0.2984, -0.0946, -0.0146, 0.0627, 0.1461, 0.1814, -0.1555, -0.5026, -0.5576, -0.5595),
+            "4,4": (-0.1692, -0.0884, -0.0522, -0.0160, 0.0196, 0.0359, -0.1041, -0.2525, -0.2912, -0.3049),
+            "1,7": (-0.0401, 0.0439, 0.0752, 0.1168, 0.1779, 0.3364, 0.0473, -0.1433, -0.1884, -0.2023),
+        }.items():
+            for ours, theirs in zip(values[hand].split(), published):
+                self.assertAlmostEqual(int(ours) / 10000, theirs, delta=0.003)
+
+
+def _add_switch_columns():
+    for up in (2, 3, 4, 5, 6, 7, 8, 9, 10, 1):
+        setattr(TestSwitchSolver, f"test_stored_column_{up}", lambda self, up=up: self.check_column(up))
+
+
+_add_switch_columns()
+
+
 class TestNoTensCharts(unittest.TestCase):
 
     def test_stored_charts_match_the_solver(self):

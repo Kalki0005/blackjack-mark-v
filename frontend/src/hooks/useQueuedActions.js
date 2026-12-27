@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
+import { canPlay } from '../lib/tableView'
 
 const without = (queue, num) => { const next = { ...queue }; delete next[num]; return next }
 
 /**
- * Moves picked before a seat's turn: { [seatNumber]: 'hit'|'stand'|'double'|'split' }.
+ * Moves picked before a seat's turn: { [seatNumber]: 'hit'|'stand'|'double'|'split'|'switch'|'keep' }.
  * They play the instant that seat's turn arrives, if they are still legal.
  */
 export function useQueuedActions({ gameState, isMyTurn, activeSeat, activeHand }, submitAction) {
@@ -24,13 +25,9 @@ export function useQueuedActions({ gameState, isMyTurn, activeSeat, activeHand }
     const num = activeSeat.number
     const action = queued[num]
     if (!action) return
-    const legal = (action === 'stand' && activeHand?.canStand !== false)
-      || (action === 'hit' && activeHand?.canHit !== false)
-      || (action === 'double' && !!activeHand?.canDouble)
-      || (action === 'split' && !!activeHand?.canSplit)
     // eslint-disable-next-line react-hooks/set-state-in-effect -- using up the queued move is the point
     setQueued(q => without(q, num))
-    if (legal) submitAction(action)
+    if (canPlay(activeHand, action)) submitAction(action)
     // submitAction only emits; a new copy of it is no reason to run again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameState, isMyTurn, activeSeat, activeHand, queued])

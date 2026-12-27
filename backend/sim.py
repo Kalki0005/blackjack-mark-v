@@ -52,7 +52,8 @@ BASELINE_SETTINGS = {
 EDGE_LOW = 0.003    # 0.3%
 EDGE_HIGH = 0.008   # 0.8%
 VARIANT_BANDS = {"pontoon": (0.003, 0.007), "spanish21": (0.0015, 0.0055),
-                 "british": (0.002, 0.006), "freebet": (0.005, 0.009)}
+                 "british": (0.002, 0.006), "freebet": (0.005, 0.009),
+                 "switch": (0.0, 0.0035)}
 
 
 def _decide(table, player, seat):
@@ -112,7 +113,7 @@ def run_sim(rounds=4000000, bet=100, seed=42, settings=None, verbose=False):
                     "staked": staked, "returned": returned,
                 }
 
-        total_wagered += bet
+        total_wagered += bet * table.STARTING_HANDS
         table.reset_round()
 
     net = player.balance - start_balance

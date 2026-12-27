@@ -16,7 +16,7 @@ export function PhaseControls({
           <span className="hud-text text-[10px] uppercase tracking-[0.2em] text-white/50 mr-1">
             Tap seats · {bets.selectedSeats.length} selected{!soloMode ? ` (max ${MAX_SEATS})` : ''}
           </span>
-          {[['main', 'Main', bets.main], ['pp', 'PP', bets.pp], ['t3', '21+3', bets.t3]].slice(0, variant.sideBets ? 3 : 1).map(([id, label, val]) => (
+          {[['main', variant.startHands > 1 ? 'Each hand' : 'Main', bets.main], ['pp', 'PP', bets.pp], ['t3', '21+3', bets.t3]].slice(0, variant.sideBets ? 3 : 1).map(([id, label, val]) => (
             <button key={id} onClick={() => bets.setActiveTab(id)}
               className={`bet-tab ${bets.activeTab === id ? 'bet-tab--on' : ''}`}>
               {label} <b>${val}</b>
@@ -53,7 +53,7 @@ export function PhaseControls({
       {gameState === 'insurance' && myInsuranceSeat && (
         <div className="bet-bar">
           <span className="hud-text text-[10px] text-[#c9a227] uppercase tracking-widest">Dealer shows Ace · <TurnClock tableState={tableState} />s</span>
-          <ActionBtn label={`Insurance $${Math.floor(myInsuranceSeat.bet / 2)}`} variant="insurance" onClick={() => onInsurance(myInsuranceSeat.number, true)} />
+          <ActionBtn label={`Insurance $${myInsuranceSeat.insuranceCost}`} variant="insurance" onClick={() => onInsurance(myInsuranceSeat.number, true)} />
           <ActionBtn label="No Thanks" variant="decline" onClick={() => onInsurance(myInsuranceSeat.number, false)} />
         </div>
       )}

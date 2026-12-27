@@ -5,9 +5,11 @@ from free_bet import FreeBetTable
 from game import Table
 from pontoon import PontoonTable
 from spanish21 import Spanish21Table
+from blackjack_switch import SwitchTable
 
 TABLES = {"classic": Table, "pontoon": PontoonTable, "spanish21": Spanish21Table,
-          "british": BritishPontoonTable, "freebet": FreeBetTable}
+          "british": BritishPontoonTable, "freebet": FreeBetTable,
+          "switch": SwitchTable}
 
 
 def _table_class(settings):

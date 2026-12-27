@@ -15,13 +15,36 @@ export function dealerRevealMs(dealer, dealt = 2) {
 }
 
 /** A seat's main stake: every hand once dealt (splits and doubles add to it), else the bet placed. */
-export const seatStake = (seat) => (seat.hands?.length ? seat.hands.reduce((s, h) => s + (h.bet || 0), 0) : seat.bet)
+export const seatStake = (seat, { startHands = 1 } = {}) => (seat.hands?.length ? seat.hands.reduce((s, h) => s + (h.bet || 0), 0) : seat.bet * startHands)
+
+/** Whether the server will accept this play for a hand right now. */
+export function canPlay(hand, action) {
+  if (!hand) return false
+  if (action === 'switch' || action === 'keep') return !!hand.canSwitch
+  if (action === 'hit') return hand.canHit !== false
+  if (action === 'stand') return hand.canStand !== false
+  return action === 'double' ? !!hand.canDouble : action === 'split' && !!hand.canSplit
+}
+
+function cardsTotal(cards) {
+  const ranks = cards.map(c => c.slice(0, -1))
+  const low = ranks.reduce((s, r) => s + (r === 'A' ? 1 : Number(r) || 10), 0)
+  return ranks.includes('A') && low <= 11 ? low + 10 : low
+}
+
+/** Blackjack Switch: both hands' totals, each way, as '16 & 11'. */
+export function switchTotals([first, second]) {
+  const [a, b] = first.cards
+  const [c, d] = second.cards
+  const both = (x, y) => `${cardsTotal(x)} & ${cardsTotal(y)}`
+  return { keep: both([a, b], [c, d]), switch: both([a, d], [c, b]) }
+}
 
 /** Cards the dealer takes in the deal. In Pontoon the second comes after everyone has played. */
 export const dealerCardsDealt = (tableState) => (tableState?.settings?.variant === 'pontoon' ? 1 : 2)
 
 // Round result for the centre popup — derived entirely from hand payouts.
-function roundResult(mySeats) {
+function roundResult(mySeats, { startHands = 1 }) {
   let roundReturn = 0, anyWin = false, anyPush = false
   const hands = mySeats.flatMap(s => s.hands || [])
   mySeats.forEach(s => (s.hands || []).forEach(h => {
@@ -29,6 +52,11 @@ function roundResult(mySeats) {
     if (h.outcome === 'win' || h.outcome === 'blackjack') anyWin = true
     if (h.outcome === 'push') anyPush = true
   }))
+  // With two hands a seat, winning one often only pays for the other.
+  const net = roundReturn - hands.reduce((s, h) => s + (h.bet || 0), 0)
+  if (startHands > 1 && hands.length > 0 && net <= 0) {
+    return net === 0 ? { kind: 'push', headline: 'Even', amount: roundReturn } : { kind: 'loss', headline: 'Dealer Wins', amount: roundReturn }
+  }
   if (anyWin) return { kind: 'win', headline: 'You Win', amount: roundReturn, detail: hands.filter(h => h.note && h.payout > h.bet).map(h => h.note).join(' · ') }
   if (anyPush) return { kind: 'push', headline: 'Push', amount: roundReturn }
   if (mySeats.length > 0) {
@@ -47,9 +75,10 @@ export function tableView(tableState, profile) {
   const me = tableState?.players?.find(p => p.name === username)
   const mySeats = seats.filter(s => s.playerName === username)
   const activeSeat = seats.find(s => s.isActiveTurn)
+  const variant = variantInfo(tableState?.settings?.variant)
 
   return {
-    variant: variantInfo(tableState?.settings?.variant),
+    variant,
     dealerDealt: dealerCardsDealt(tableState),
     seats, dealer, gameState, activeHandIndex, mySeats, activeSeat,
     logs: tableState?.logs || [],
@@ -65,7 +94,7 @@ export function tableView(tableState, profile) {
     activeHand: activeSeat?.hands?.[activeHandIndex],
     myInsuranceSeat: mySeats.find(s => s.isOccupied && !s.insuranceDecisionMade),
     hideDealer: gameState === 'playing' || gameState === 'insurance',
-    betOnTable: mySeats.reduce((sum, s) => sum + seatStake(s) + (s.ppBet || 0) + (s.t3Bet || 0), 0),
-    result: gameState === 'game_over' ? roundResult(mySeats) : null,
+    betOnTable: mySeats.reduce((sum, s) => sum + seatStake(s, variant) + (s.ppBet || 0) + (s.t3Bet || 0), 0),
+    result: gameState === 'game_over' ? roundResult(mySeats, variant) : null,
   }
 }
