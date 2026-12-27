@@ -18,8 +18,9 @@ HOW TO RUN (from the repo root, with the project venv):
 
     "C:\\Users\\Sai Shetty\\OneDrive\\Desktop\\Blackjack\\Mark V\\venv\\Scripts\\python.exe" backend\\sim.py
 
-Asian Pontoon: `backend\\sim.py pontoon` (optionally with a round count). Its
-solver edge is 0.507%, before the super bonus; the band is 0.3%-0.7%.
+Other games: `backend\\sim.py pontoon` or `backend\\sim.py spanish21` (optionally
+with a round count). Their solver edges are 0.507% and 0.365%, before the super
+bonus; the bands are 0.2 points either side.
 
 Optional: `backend\\sim.py 3000000` overrides the round count (default 4,000,000,
 ~35s). The std-error of the measured edge is ~1.15/sqrt(N): ~0.115% at 1M rounds,
@@ -39,7 +40,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from pontoon import make_table
+from variants import make_table
 
 # Verified-game ruleset for the house-edge baseline (engine defaults).
 BASELINE_SETTINGS = {
@@ -50,6 +51,7 @@ BASELINE_SETTINGS = {
 # House edge tolerance band (fraction of total initial wager).
 EDGE_LOW = 0.003    # 0.3%
 EDGE_HIGH = 0.008   # 0.8%
+VARIANT_BANDS = {"pontoon": (0.003, 0.007), "spanish21": (0.0015, 0.0055)}
 
 
 def _decide(table, player, seat):
@@ -160,13 +162,13 @@ def run_parallel(rounds, seed=42, settings=None, workers=WORKERS):
 
 def main():
     args = sys.argv[1:]
-    pontoon = "pontoon" in args
+    variant = next((a for a in args if a in VARIANT_BANDS), None)
     rounds = next((int(a) for a in args if a.isdigit()), 4000000)
-    settings, low, high = ({"variant": "pontoon"}, 0.003, 0.007) if pontoon else \
-        (None, EDGE_LOW, EDGE_HIGH)
+    settings = {"variant": variant} if variant else None
+    low, high = VARIANT_BANDS.get(variant, (EDGE_LOW, EDGE_HIGH))
 
     print(f"Running basic-strategy simulation: {rounds:,} rounds "
-          + ("(Asian Pontoon)..." if pontoon else
+          + (f"({variant})..." if variant else
              "(6-deck, stand soft-17, DAS, no-peek-on-10)..."))
     result = run_parallel(rounds, settings=settings)
 

@@ -1,7 +1,8 @@
 // Strategy for the Learning Hub, the move trainer and the post-game review.
 // The charts are GENERATED from the backend solver (backend/build_charts.py),
 // one per rule set, so what we teach always matches the table being played.
-import { CHARTS, PONTOON_CHART } from './strategyCharts.js'
+import { CHARTS, NO_TENS_CHARTS } from './strategyCharts.js'
+import { variantInfo } from './variants.js'
 
 // Dealer value (A = 11).
 export const DEALER_KEYS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
@@ -19,15 +20,21 @@ export function chartFor(settings = {}) {
 /** One chart cell as a move name. kind: 'hard' | 'soft' | 'pairs'. */
 export const chartMove = (chart, kind, row, dealerVal) => MOVES[chart[kind][row][dealerVal - 2]]
 
+/** The chart for Pontoon or Spanish 21. Pontoon's rules are fixed; Spanish 21 follows the settings. */
+export const noTensChart = (variant, settings = {}) => NO_TENS_CHARTS[variant === 'pontoon' ? 'pontoon'
+  : `spanish21-${settings.numDecks === 8 ? 8 : 6}-${settings.dealerHitsSoft17 ? 'H17' : 'S17'}`]
+
 /**
- * One Pontoon chart cell for a hand of `cards` cards:
- * { move, from } where `from` is the number of cards that turns a stand into a hit.
+ * One cell of such a chart, for a hand of `cards` cards: { code, move, from },
+ * where `from` is the number of cards at which the play turns into a hit.
  */
-export function pontoonMove(kind, row, dealerVal, cards = 2) {
-  const code = PONTOON_CHART[kind][row][dealerVal - 2]
-  if (/\d/.test(code)) return { move: cards >= Number(code) ? 'hit' : 'stand', from: Number(code) }
-  if (cards > 2 && 'Dd'.includes(code)) return { move: code === 'D' ? 'hit' : 'stand' }
-  return { move: MOVES[code] }
+export function noTensMove(chart, kind, row, dealerVal, cards = 2, doubleAnyCount = false) {
+  const code = chart[kind][row].split(' ')[dealerVal - 2]
+  const from = Number(code.slice(1)) || null
+  let move = { ...MOVES, R: 'surrender' }[code[0]]
+  if (from && cards >= from) move = 'hit'
+  if (cards > 2 && (move === 'surrender' || (move === 'double' && !doubleAnyCount))) move = 'hit'
+  return { code, move, from }
 }
 
 export function bestMove({ total, isSoft = false, isPair = false, pairRank = null }, dealerVal, settings = {}) {
@@ -116,18 +123,20 @@ export function pickPhrase(seed, variants) {
   return variants[(h >>> 0) % variants.length]
 }
 
-/** Pontoon has its own reasons: no 10s, and any 21 wins at once. */
-function explainPontoon(m) {
+/** Pontoon and Spanish 21 have their own reasons: no 10s, and any 21 wins at once. */
+function explainNoTens(m) {
   const { player_total: t, user_action: you, recommended_action: best } = m
   const up = upcardLabel(m.dealer_upcard)
   const n = m.cards?.length || 2
   const hand = `${m.is_soft ? 'soft' : 'hard'} ${t}`
+  if (best === 'SURRENDER') return `${hand[0].toUpperCase()}${hand.slice(1)} against ${up} loses more than half a bet on average, so taking half back is cheaper than any way of playing it.`
   if (best === 'RESCUE') return `After doubling, ${t} against ${up} loses more than half the time. Rescue costs one bet for certain, which is less than playing on with two.`
   if (you === 'RESCUE') return `${t} still wins often enough against ${up} that giving up a whole bet costs more than playing on.`
-  if (you === 'SURRENDER') return `Surrender gives up half your bet, and all of it if the dealer has a pontoon. Because any 21 you make wins at once, playing on loses less here.`
+  if (you === 'SURRENDER') return `Surrender gives up half your bet${m.variant === 'pontoon' ? ', and all of it if the dealer has a pontoon' : ''}. Because any 21 you make wins at once, playing on loses less here.`
   if (best === 'SPLIT') return `This pair does better as two hands against ${up} than as ${hand}.`
   if (you === 'SPLIT') return `The second bet isn't earning anything here: against ${up} this pair does better played as ${hand}.`
   if (best === 'DOUBLE') return `${hand[0].toUpperCase()}${hand.slice(1)} is a favourite against ${up}, so put the second bet out. If the card is bad you can still rescue it.`
+  if (you === 'DOUBLE' && best === 'HIT' && n >= 3) return `With ${n} cards you are close to a bonus 21, and doubling gives that bonus up. Hitting ${hand} is worth more here.`
   if (you === 'DOUBLE') return `Doubling allows one card only and gives up the bonus for a 5, 6 or 7-card 21. ${hand[0].toUpperCase()}${hand.slice(1)} against ${up} isn't strong enough to pay for that.`
   if (best === 'HIT' && n >= 4) return `With ${n} cards already, a 21 on the next card pays a bonus. That tips ${hand} against ${up} from standing to hitting.`
   if (best === 'HIT') return `There are no 10s in this shoe, so you bust less often than at blackjack, and any 21 wins at once. ${hand[0].toUpperCase()}${hand.slice(1)} against ${up} is worth another card.`
@@ -135,7 +144,7 @@ function explainPontoon(m) {
 }
 
 export function explainMistake(m) {
-  if (m.variant === 'pontoon') return explainPontoon(m)
+  if (variantInfo(m.variant).noTens) return explainNoTens(m)
   const t = m.player_total
   const soft = !!m.is_soft
   const up = upcardValue(m.dealer_upcard)

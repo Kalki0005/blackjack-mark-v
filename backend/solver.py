@@ -27,15 +27,16 @@ HIT, STAND, DOUBLE, SPLIT, SURRENDER = "hit", "stand", "double", "split", "surre
 
 class Rules(namedtuple("Rules", [
         "decks", "h17", "peek_ten", "das", "max_hands", "resplit_aces",
-        "bj_pays", "surrender", "tens_per_deck"])):
+        "bj_pays", "surrender", "tens_per_deck", "draw_split_aces"])):
     """Everything the maths depends on. Hashable, so results can be cached."""
     __slots__ = ()
 
     def __new__(cls, decks=6, h17=False, peek_ten=False, das=True, max_hands=4,
-                resplit_aces=False, bj_pays=1.5, surrender=False, tens_per_deck=16):
+                resplit_aces=False, bj_pays=1.5, surrender=False, tens_per_deck=16,
+                draw_split_aces=False):
         return super().__new__(cls, int(decks), bool(h17), bool(peek_ten), bool(das),
                                int(max_hands), bool(resplit_aces), float(bj_pays),
-                               bool(surrender), int(tens_per_deck))
+                               bool(surrender), int(tens_per_deck), bool(draw_split_aces))
 
 
 # A play's result: ev in original bets; win/push/lose are probabilities (per
@@ -206,7 +207,7 @@ class _Upcard:
         """EV of splitting a pair of `rank` for the first time."""
         rules = self.rules
         ace = rank == 1
-        one_card = ace                     # split aces get one card each
+        one_card = ace and not rules.draw_split_aces   # usually one card each
         gone = (rank,)                     # the other half of the pair
 
         def finish(cards):

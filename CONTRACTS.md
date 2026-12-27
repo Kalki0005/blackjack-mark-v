@@ -24,7 +24,7 @@ change each member gets their own `state_update`. `room` is the 6-char code.
 | `leave_table` | `{room}` | Give up your seats but stay in the room. Only during `betting`. |
 | `leave_room` | `{room}` | Walk away at any time. Hands in play stand; seats are freed when the round ends. |
 | `execute_deal` | `{room, cut?}` | `cut` 0.05–0.95 cut fraction (math-neutral rotation) when a shuffle is pending. |
-| `submit_action` | `{room, action}` | `action ∈ {hit, stand, double, split}`, plus `rescue` and `surrender` at a Pontoon table. Only the player whose turn it is. Anything not legal for the hand right now (unknown verb, split on a non-pair or at 4 hands, double on 3+ cards or unaffordable) is a silent no-op and is **not** graded as a strategy mistake. Mistakes are graded against the best *legal* play ("double" unavailable → hit, or stand on soft 18/19). |
+| `submit_action` | `{room, action}` | `action ∈ {hit, stand, double, split}`, plus `rescue` and `surrender` at a Pontoon or Spanish 21 table. Only the player whose turn it is. Anything not legal for the hand right now (unknown verb, split on a non-pair or at 4 hands, double on 3+ cards or unaffordable) is a silent no-op and is **not** graded as a strategy mistake. Mistakes are graded against the best *legal* play ("double" unavailable → hit, or stand on soft 18/19). |
 | `buy_insurance` | `{room, seat_number, wants_insurance}` | Exactly one decision per seat **in the round**; repeats and seats not in `activeSeatNumbers` are ignored. Unaffordable insurance counts as declined. The phase closes once every active seat has decided. Your own seats only. |
 | `clear_round` | `{room}` | Reset to `betting` for the next round. |
 | `reload_bankroll` | `{room}` | Tops balance up to $5,000 (only raises), seated or not, between rounds. |
@@ -95,7 +95,7 @@ mistake = {player_total, dealer_upcard, user_action, recommended_action,
            is_soft, is_pair, cards:[str], hand_outcome?, username?,
            ev_loss, ev_best, ev_played,   // shares of the hand's bet
            ev_cost, peek_on_ten,          // chips; these five absent on old records
-           variant?}                      // "pontoon" (then no peek_on_ten)
+           variant?}                      // "pontoon" or "spanish21" (then no peek_on_ten)
 A play is a mistake only if it loses EV against the suggested one (exact cards).
 ```
 Card string = rank+suit, e.g. `"A♠"`, `"10♥"`. Suits: ♠♥♦♣.
@@ -110,7 +110,7 @@ snapshots without it restore with a fresh shoe and `runningCount` 0.
 
 ## 5. Settings schema (`Table._normalize_settings`)
 ```
-{ variant:"classic"|"pontoon" /* pontoon fixes numDecks 8, H17, no peek */,
+{ variant:"classic"|"pontoon"|"spanish21" /* pontoon: fixed 8 decks, H17, no peek; spanish21: 6 or 8 decks, always peeks */,
   numDecks:int, dealerHitsSoft17:bool, peekOnTen:bool /* default false */,
   countVisibility:"always"|"hover"|"hidden",
   showStrategyHints:bool, showBustProb:bool, showWinProb:bool,
@@ -123,10 +123,10 @@ edit those two by hand: change the solver, rerun the script, run the tests.
 
 ## 6. Variants
 A variant is a subclass of `Table` that overrides its hooks (`_legal_actions`, `_after_double`, `_judge`,
-`finish_playing_phase`, `_play_values`, …), chosen by `settings.variant` through `pontoon.make_table`
+`finish_playing_phase`, `_play_values`, …), chosen by `settings.variant` through `variants.make_table`
 and `restore_table`. Always create tables through those two. Classic behaviour lives in `game.py` and
 must not change when a variant is added. Each variant ships its own solver, generated chart, rules file
-(`PONTOON.md`) and Learning Hub lesson.
+(`PONTOON.md`, `SPANISH21.md`) and Learning Hub lesson.
 
 At a Pontoon table the dealer has one card (never `"?"`) until everyone has played, side bets are
 forced to 0, and insurance is settled when the dealer draws.
@@ -144,7 +144,7 @@ forced to 0, and insurance is settled when the dealer draws.
   is raised at `clear_round`). If a shoe still runs dry mid-round, only the discards are
   reshuffled (never a card on the table) and the count restarts from the cards in play.
   Hi-Lo invariant: `runningCount` + Hi-Lo sum of the cards left in the shoe = 0
-  (so a fresh Pontoon shoe starts at -32).
+  (so a fresh shoe without 10s starts at -4 per deck).
 
 ## 8. Rooms and the clock (`rooms.py`)
 - The server owns the clock: 30 s per decision (a hit restarts it; insurance is one 30 s phase).

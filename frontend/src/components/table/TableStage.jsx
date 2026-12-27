@@ -8,7 +8,7 @@ import { seatStake } from '../../lib/tableView'
 
 /** The felt, the seats with their cards and chips, and the dealer's hand. */
 export function TableStage({ view, theme, shoeSize, username, bets, queued, dealStep, onToggleSeat, onQuickAction }) {
-  const { seats, dealer, gameState, activeHandIndex, counting, activeSeatNumbers, botNames, iSatDown, hideDealer, pontoon, dealerDealt } = view
+  const { seats, dealer, gameState, activeHandIndex, counting, activeSeatNumbers, botNames, iSatDown, hideDealer, variant, dealerDealt } = view
 
   // Keep table overlays (chips/cards/zones) glued to the printed felt at every
   // window size: expose the stage's scale vs its 1600px design width as a CSS
@@ -26,7 +26,7 @@ export function TableStage({ view, theme, shoeSize, username, bets, queued, deal
   return (
     <div className="table-stage">
       <div className="table-stage-inner" ref={stageRef}>
-        <Table2D theme={theme} variant={pontoon ? 'pontoon' : 'classic'} className="table-svg"
+        <Table2D theme={theme} variant={variant} className="table-svg"
           shoeFill={Math.max(0.06, (counting.remainingCards || shoeSize) / shoeSize)}
           discardFill={Math.min(1, 1 - (counting.remainingCards || shoeSize) / shoeSize)} />
         {SEAT_ANCHORS.map(anchor => {

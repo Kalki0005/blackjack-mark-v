@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { RenameModal } from '../components/RenameModal'
+import { VARIANTS } from '../lib/variants'
 
 /** The lobby. `goTo` opens another screen; `review` is the last table's session review, if any. */
 export function MenuScreen({ profile, connected, review, onPlaySolo, onCreateRoom, goTo, onRename, onSignOut }) {
@@ -7,8 +8,7 @@ export function MenuScreen({ profile, connected, review, onPlaySolo, onCreateRoo
   const [renameOpen, setRenameOpen] = useState(false)
 
   const menuItems = [
-    { key: 'PLAY', label: 'Play Blackjack', onClick: () => onPlaySolo('classic'), icon: '♠' },
-    { key: 'PONTOON', label: 'Play Pontoon', sub: 'Genting rules: no 10s, and every 21 wins', onClick: () => onPlaySolo('pontoon'), icon: '♦' },
+    ...VARIANTS.map(v => ({ key: v.id, label: `Play ${v.name}`, sub: v.tagline, onClick: () => onPlaySolo(v.id), icon: v.icon })),
     { key: 'CREATE', label: 'Create Room', onClick: onCreateRoom, icon: '＋' },
     { key: 'JOIN', label: 'Join Room', onClick: () => goTo('JOIN'), icon: '⇲' },
     { key: 'LEARN', label: 'Learning Hub', onClick: () => goTo('THEORY'), icon: '◆' },

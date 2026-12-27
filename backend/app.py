@@ -17,7 +17,7 @@ from auth import OneTimeCodes, RateLimiter, Sessions, signing_key
 from db import db, hash_password, check_password
 from models import User, PlayerStats, GameRoom, UserSettings
 from game import Table
-from pontoon import make_table, restore_table
+from variants import make_table, restore_table
 from rooms import Room
 
 def load_dotenv(path=None):

@@ -34,7 +34,7 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from game import Table, Card, Hand, Shoe, Player, Seat, hi_lo
-from pontoon import make_table, restore_table
+from variants import make_table, restore_table
 from solver import Rules, chart_cell, evaluate, house_edge
 from strategy import CHARTS, basic_strategy, recommend, rules_from_settings
 from sidebets import check_perfect_pairs, check_21_plus_3
@@ -2038,22 +2038,143 @@ class TestPontoon(unittest.TestCase):
             app._run_bots(t)
 
 
-class TestPontoonSolver(unittest.TestCase):
+# =====================================================================
+# Spanish 21 (SPANISH21.md)
+# =====================================================================
 
-    def test_chart_files_match_the_solver(self):
+class TestSpanish21(unittest.TestCase):
+
+    def play(self, player, dealer, rest, *actions, insurance=False, bet=100, settings=None):
+        card = lambda s: Card(s[:-1], s[-1])
+        t = make_table({"variant": "spanish21", **(settings or {})})
+        t.add_player("P", [1], bet, 50, 50, current_balance=100000)
+        seq = [player[0], dealer[0], player[1], dealer[1], *rest]
+        t.shoe.cards = [card(c) for c in seq] + Shoe(6, t.RANKS).cards
+        t.shoe.cut_card_position = -10 ** 9
+        t.deal_initial()
+        seat = t.seats[0]
+        if t.game_state == "insurance":
+            t.buy_insurance(1, insurance)
+        for a in actions:
+            self.assertIn(a, t._legal_actions(seat, seat.hands[t.current_hand_idx]))
+            t.execute_action("P", a)
+        return t, seat, seat.player.balance - 100000
+
+    def test_settings(self):
+        for given, decks in ((1, 6), (6, 6), (8, 8)):
+            s = make_table({"variant": "spanish21", "numDecks": given, "dealerHitsSoft17": True}).settings
+            self.assertEqual((s["numDecks"], s["dealerHitsSoft17"], s["peekOnTen"]), (decks, True, True))
+        self.assertEqual(len(make_table({"variant": "spanish21"}).shoe.cards), 288)
+
+    def test_hole_card_is_hidden_and_side_bets_are_off(self):
+        t, _, net = self.play(("9♠", "7♥"), ("K♦", "8♣"), [])
+        self.assertEqual(t.view_for("P")["dealerHand"]["cards"], ["K♦", "?"])
+        self.assertEqual(net, -100)
+
+    def test_blackjack_beats_a_dealer_blackjack(self):
+        for up, hole in (("K♦", "A♣"), ("A♦", "K♣")):
+            t, seat, net = self.play(("A♠", "K♥"), (up, hole), [])
+            self.assertEqual((t.game_state, seat.hands[0].outcome, net), ("game_over", "blackjack", 150))
+
+    def test_dealer_checks_under_a_picture_and_an_ace(self):
+        t, _, net = self.play(("9♠", "7♥"), ("K♦", "A♣"), [])
+        self.assertEqual((t.game_state, net), ("game_over", -100))
+        t, _, net = self.play(("9♠", "7♥"), ("A♦", "K♣"), [], insurance=True)
+        self.assertEqual((t.game_state, net), ("game_over", 0))
+        t, _, net = self.play(("9♠", "7♥"), ("A♦", "9♣"), [], insurance=True)
+        self.assertEqual((t.game_state, net), ("playing", -150))
+
+    def test_player_21_always_wins_with_bonus(self):
+        _, _, net = self.play(("9♠", "5♥"), ("9♦", "2♣"), ["7♣"], "hit")
+        self.assertEqual(net, 100)
+        _, _, net = self.play(("2♠", "3♥"), ("9♦", "2♣"), ["4♣", "5♦", "7♦"], *["hit"] * 3)
+        self.assertEqual(net, 150)
+
+    def test_super_bonus_by_bet_size(self):
+        for bet, extra in ((4, 0), (5, 1000), (24, 1000), (25, 5000)):
+            _, _, net = self.play(("7♥", "7♥"), ("7♦", "K♣"), ["7♥"], "hit", bet=bet)
+            self.assertEqual(net, 2 * bet + extra)
+
+    def test_double_after_a_hit_and_rescue(self):
+        _, _, net = self.play(("2♠", "3♥"), ("6♦", "K♣"), ["6♣", "9♦", "9♠"], "hit", "double", "stand")
+        self.assertEqual(net, 200)
+        _, seat, net = self.play(("2♠", "3♥"), ("K♦", "9♣"), ["6♣", "2♦"], "hit", "double", "rescue")
+        self.assertEqual((net, seat.hands[0].note), (-100, "Rescued"))
+
+    def test_aces_stay_soft_when_doubling(self):
+        _, seat, _ = self.play(("A♠", "7♥"), ("6♦", "K♣"), ["2♣"], "double")
+        self.assertEqual(seat.hands[0].total(), 20)
+
+    def test_doubling_needs_the_chips(self):
+        t = make_table({"variant": "spanish21"})
+        t.add_player("P", [1], 100, 0, 0, current_balance=150)
+        t.shoe.cards = [Card(r, "♠") for r in ("5", "6", "4", "9")] + t.shoe.cards
+        t.deal_initial()
+        self.assertNotIn("double", t._legal_actions(t.seats[0], t.seats[0].hands[0]))
+
+    def test_surrender_is_settled_at_once_against_any_card(self):
+        t, _, net = self.play(("K♠", "6♥"), ("9♦", "9♣"), [], "surrender")
+        self.assertEqual((net, len(t.dealer_hand.cards)), (-50, 2))
+        t, seat, _ = self.play(("K♠", "2♥"), ("9♦", "9♣"), ["2♣"], "hit")
+        self.assertNotIn("surrender", t._legal_actions(seat, seat.hands[0]))
+
+    def test_split_aces_play_on_and_split_to_four(self):
+        t, seat, _ = self.play(("A♠", "A♥"), ("6♦", "K♣"), ["A♣", "9♣", "A♦", "8♣", "5♣", "4♦"],
+                               "split", "split", "split")
+        self.assertEqual(len(seat.hands), 4)
+        legal = t._legal_actions(seat, seat.hands[t.current_hand_idx])
+        self.assertLessEqual({"hit", "stand", "double"}, legal)
+        self.assertFalse(legal & {"split", "surrender"})
+
+    def test_ace_and_picture_after_a_split_pays_even_money(self):
+        _, seat, _ = self.play(("A♠", "A♥"), ("6♦", "K♣"), ["K♠", "5♦"], "split")
+        self.assertEqual((seat.hands[0].outcome, seat.hands[0].payout), ("win", 200))
+
+    def test_snapshot_round_trip(self):
+        t, _, _ = self.play(("2♠", "3♥"), ("6♦", "K♣"), ["6♣", "2♦"], "hit", "double")
+        r = restore_table(json.loads(json.dumps(t.to_snapshot())))
+        self.assertEqual(r.to_snapshot(), t.to_snapshot())
+        r.execute_action("P", "rescue")
+        self.assertEqual(r.seats[0].player.balance, 99900)
+
+    def test_money_invariant_over_many_rounds(self):
+        from sim import run_sim
+        result = run_sim(rounds=3000, seed=5, settings={"variant": "spanish21"})
+        self.assertTrue(result["invariant_ok"], result)
+
+    def test_bots_play_spanish_21(self):
+        app = _import_app()
+        t = make_table({"variant": "spanish21"})
+        app._seed_bots(t, 3)
+        for _ in range(20):
+            t.deal_initial()
+            app._run_bots(t)
+            self.assertEqual(t.game_state, "game_over")
+            t.reset_round()
+            app._run_bots(t)
+
+
+class TestNoTensCharts(unittest.TestCase):
+
+    def test_stored_charts_match_the_solver(self):
         import build_charts
-        import pontoon_solver
-        with open(build_charts.PONTOON_PATH, encoding="utf-8") as f:
+        with open(build_charts.NO_TENS_PATH, encoding="utf-8") as f:
             stored = json.load(f)
-        built = build_charts.pontoon_chart(
-            [pontoon_solver.upcard_summary(u) for u in pontoon_solver.UPCARDS])
-        self.assertEqual(stored, built)
+        games = ("pontoon", "spanish21-6-S17")
+        self.assertEqual({g: stored[g] for g in games}, build_charts.no_tens_charts(games=games))
         with open(build_charts.JS_PATH, encoding="utf-8") as f:
-            self.assertIn(f"export const PONTOON_CHART = {json.dumps(stored, indent=1)}\n", f.read())
+            self.assertIn(f"export const NO_TENS_CHARTS = {json.dumps(stored, indent=1)}\n", f.read())
 
-    def test_edge_is_close_to_the_published_figure(self):
-        from pontoon import CHART
-        self.assertAlmostEqual(CHART["houseEdgePct"], 0.49, delta=0.03)
+    def test_edges_are_close_to_the_published_figures(self):
+        from no_tens import CHARTS
+        published = {"pontoon": 0.49, "spanish21-6-S17": 0.37, "spanish21-8-S17": 0.38,
+                     "spanish21-6-H17": 0.78, "spanish21-8-H17": 0.80}
+        for game, edge in published.items():
+            self.assertAlmostEqual(CHARTS[game]["houseEdgePct"], edge, delta=0.03, msg=game)
+
+    def test_unknown_variant_is_classic(self):
+        for junk in ("poker", ["x"], None, 3):
+            self.assertIs(type(make_table({"variant": junk})), Table)
 
 
 if __name__ == '__main__':

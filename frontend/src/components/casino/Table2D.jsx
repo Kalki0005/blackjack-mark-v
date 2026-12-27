@@ -15,6 +15,7 @@
 // and SHOE_ANCHOR so the game pins live chips/cards onto the printed felt.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { VARIANTS } from '../../lib/variants'
 import { useEffect, useRef, useState } from 'react'
 
 export const TABLE_VIEW = { w: 1600, h: 900 }
@@ -186,12 +187,13 @@ function BetSpot({ x, y, t, sideBets }) {
 
 const FELT_TEXT = {
   classic: ['BLACKJACK PAYS 3 TO 2', 'Dealer must stand on 17 and must draw to 16'],
+  spanish21: ['BLACKJACK PAYS 3 TO 2', 'Every player 21 wins at once · Double on any number of cards'],
   pontoon: ['PONTOON PAYS 3 TO 2', 'Every player 21 wins at once · Dealer draws on soft 17'],
 }
 
-export function Table2D({ theme = 'green', variant = 'classic', shoeFill = 0.85, discardFill = 0.15, className = '', style }) {
+export function Table2D({ theme = 'green', variant = VARIANTS[0], shoeFill = 0.85, discardFill = 0.15, className = '', style }) {
   const t = THEMES[theme] || THEMES.green
-  const [headline, dealerRule] = FELT_TEXT[variant]
+  const [headline, dealerRule] = FELT_TEXT[variant.id]
   const smoothShoe = useSmoothed(shoeFill)
   const smoothDiscard = useSmoothed(discardFill)
 
@@ -257,7 +259,7 @@ export function Table2D({ theme = 'green', variant = 'classic', shoeFill = 0.85,
       <DiscardRack fill={smoothDiscard} />
 
       {/* 7 betting spots */}
-      {SEAT_ANCHORS.map((s) => <BetSpot key={s.seat} x={s.x} y={s.y} t={t} sideBets={variant === 'classic'} />)}
+      {SEAT_ANCHORS.map((s) => <BetSpot key={s.seat} x={s.x} y={s.y} t={t} sideBets={!variant.noTens} />)}
     </svg>
   )
 }

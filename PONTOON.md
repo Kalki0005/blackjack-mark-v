@@ -30,7 +30,7 @@ Bonus 21s (not after doubling):
 | 7 or more cards; or 6-7-8 or 7-7-7 in spades | 3:1 |
 | Super bonus: suited 7-7-7 against a dealer 7, no split or double | Extra 1,000 (bets 10-99) or 5,000 (100+) |
 
-## House edge (`backend/pontoon_solver.py`)
+## House edge (`backend/no_tens_solver.py`)
 
 - These rules: **0.507%** before the super bonus. Published for Malaysia: 0.49%.
 - Simulation of the real engine, 8 million rounds at $100, super bonus included: 0.491% (standard
@@ -58,12 +58,12 @@ Two rules changed from the first draft, after testing both readings against six 
 
 ## How it is built
 
-- `pontoon.py`: `PontoonTable`, a `Table` with the differences above. `make_table` picks the game
+- `pontoon.py`: `PontoonTable`, a `Table` with the differences above. `make_table` in `variants.py` picks the game
   from `settings.variant`. The deck count and dealer rules are fixed.
-- `pontoon_solver.py`: exact EVs, including the number of cards held and suited 6-7-8 / 7-7-7 draws.
+- `no_tens_solver.py`: exact EVs, including the number of cards held and suited 6-7-8 / 7-7-7 draws.
   Hints use the exact cards. Following the chart is not graded as a mistake unless it costs 2% or more.
-- `build_charts.py` writes the chart to `pontoon_chart.json` and `strategyCharts.js`. A digit n means
-  "stand, but hit with n or more cards".
+- `build_charts.py` writes the chart to `no_tens_charts.json` and `strategyCharts.js`. A number (S5) means
+  "stand, but hit with that many cards or more".
 - A player who runs out of time stands, or draws first while below 12.
 - Hi-Lo starts at -32: the missing 10s are 32 high cards.
 - Perfect Pairs and 21+3 are off: their odds are set for 52-card decks.
