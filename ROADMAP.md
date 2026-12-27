@@ -91,7 +91,8 @@ Built on the solver, so strategy and the review work for every variant from day 
 > peek) from published sources before locking numbers. British Pontoon (both dealer cards
 > down, twist/stick/buy, five-card trick) comes later.
 >
-> **Rules researched:** see `PONTOON.md`; computed house edge 0.50% against a published 0.49%.
+> **Rules researched:** see `PONTOON.md`; computed house edge 0.51% against a published 0.49%.
+> **Built** (27 December 2026): engine, solver and chart, table, rooms and bots, lesson. Next: Spanish 21.
 
 ### Phase 6 — Dealer and premium presentation
 - Engine first emits an **ordered event list** (card to seat 3, hole card revealed, hand

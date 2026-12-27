@@ -24,7 +24,7 @@ export function useQueuedActions({ gameState, isMyTurn, activeSeat, activeHand }
     const num = activeSeat.number
     const action = queued[num]
     if (!action) return
-    const legal = action === 'stand'
+    const legal = (action === 'stand' && activeHand?.canStand !== false)
       || (action === 'hit' && activeHand?.canHit !== false)
       || (action === 'double' && !!activeHand?.canDouble)
       || (action === 'split' && !!activeHand?.canSplit)

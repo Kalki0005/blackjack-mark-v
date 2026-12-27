@@ -7,7 +7,8 @@ export function MenuScreen({ profile, connected, review, onPlaySolo, onCreateRoo
   const [renameOpen, setRenameOpen] = useState(false)
 
   const menuItems = [
-    { key: 'PLAY', label: 'Play', onClick: onPlaySolo, icon: '♠' },
+    { key: 'PLAY', label: 'Play Blackjack', onClick: () => onPlaySolo('classic'), icon: '♠' },
+    { key: 'PONTOON', label: 'Play Pontoon', sub: 'Genting rules: no 10s, and every 21 wins', onClick: () => onPlaySolo('pontoon'), icon: '♦' },
     { key: 'CREATE', label: 'Create Room', onClick: onCreateRoom, icon: '＋' },
     { key: 'JOIN', label: 'Join Room', onClick: () => goTo('JOIN'), icon: '⇲' },
     { key: 'LEARN', label: 'Learning Hub', onClick: () => goTo('THEORY'), icon: '◆' },
@@ -60,7 +61,10 @@ export function MenuScreen({ profile, connected, review, onPlaySolo, onCreateRoo
             {menuItems.map(item => (
               <button key={item.key} onClick={item.onClick} className="menu-row">
                 <span className="menu-row-icon">{item.icon}</span>
-                <span className="flex-1 text-left text-white font-bold text-base tracking-wide">{item.label}</span>
+                <span className="flex-1 text-left text-white font-bold text-base tracking-wide">
+                  {item.label}
+                  {item.sub && <span className="block text-[11px] font-normal text-white/45 tracking-normal mt-0.5">{item.sub}</span>}
+                </span>
                 <span className="text-white/25 text-lg">›</span>
               </button>
             ))}

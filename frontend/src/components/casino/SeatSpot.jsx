@@ -38,7 +38,7 @@ export function SeatSpot({ seat, isMe, activeHandIndex, isSelected, onSelect, se
   const showQuick = isMe && gameState === 'playing' && hands.length > 0 && !resolved
   const avail = {
     hit: turnHand?.canHit !== false,
-    stand: true,
+    stand: turnHand?.canStand !== false,
     double: !!turnHand?.canDouble,
     split: !!turnHand?.canSplit,
   }
@@ -66,8 +66,9 @@ export function SeatSpot({ seat, isMe, activeHandIndex, isSelected, onSelect, se
                 <CardRow cards={h.cards} size="sm" dealAnim
                   dealOrder={dealOrder} dealCount={dealCount} dealStep={dealStep} />
                 <span className={`hand-badge ${badgeClass}`}>
-                  {h.isBlackjack ? 'BJ' : h.total}
+                  {h.isBlackjack ? (h.note ? '21' : 'BJ') : h.total}
                 </span>
+                {h.note && <span className="hand-note">{h.note}</span>}
               </div>
             )
           })}

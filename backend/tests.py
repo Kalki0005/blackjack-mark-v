@@ -33,7 +33,8 @@ from unittest.mock import patch
 # --- Put backend/ on the path so flat imports resolve from any cwd. ----------
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from game import Table, Card, Hand, Shoe, Player, Seat
+from game import Table, Card, Hand, Shoe, Player, Seat, hi_lo
+from pontoon import make_table, restore_table
 from solver import Rules, chart_cell, evaluate, house_edge
 from strategy import CHARTS, basic_strategy, recommend, rules_from_settings
 from sidebets import check_perfect_pairs, check_21_plus_3
@@ -882,6 +883,7 @@ class TestBots(unittest.TestCase):
 # =====================================================================
 
 CONTRACT_SETTINGS_KEYS = {
+    "variant",
     "numDecks", "dealerHitsSoft17", "peekOnTen", "countVisibility", "showStrategyHints",
     "showBustProb", "showWinProb", "dealSpeed", "audioEnabled", "tableTheme",
 }
@@ -894,6 +896,7 @@ class TestSettings(unittest.TestCase):
 
     def test_defaults(self):
         s = Table._normalize_settings({})
+        self.assertEqual(s["variant"], "classic")
         self.assertEqual(s["numDecks"], 6)
         self.assertFalse(s["dealerHitsSoft17"])
         self.assertFalse(s["peekOnTen"])            # owner's default: no peek on 10
@@ -1832,6 +1835,225 @@ class TestServer(unittest.TestCase):
         self.app._tick(room, now + 700)
         self.assertNotIn(code, self.app.ACTIVE_ROOMS)
         self.assertIsNotNone(self.app._open_room(code))
+
+
+# =====================================================================
+# Asian Pontoon (PONTOON.md)
+# =====================================================================
+
+def pontoon_deal(player, up, rest=(), bet=100, balance=100000, seats=(1,)):
+    """One player at a Pontoon table. `player` is one two-card hand per seat
+    and `up` the dealer's only card. Strings like "7♠"."""
+    card = lambda s: (s[:-1], s[-1])
+    hands = [player] if isinstance(player[0], str) else player
+    t = make_table({"variant": "pontoon"})
+    t.add_player("P", list(seats), bet, 0, 0, current_balance=balance)
+    seq = [card(h[0]) for h in hands] + [card(up)] + [card(h[1]) for h in hands]
+    seq += [card(c) for c in rest]
+    t.shoe.cards = [Card(*c) for c in seq] + Shoe(8, t.RANKS).cards
+    t.shoe.cut_card_position = -10 ** 9
+    t.deal_initial()
+    return t, t.seats[0]
+
+
+class TestPontoon(unittest.TestCase):
+
+    def play(self, player, up, rest, *actions, insurance=False, bet=100):
+        t, seat = pontoon_deal(player, up, rest, bet=bet)
+        if t.game_state == "insurance":
+            t.buy_insurance(1, insurance)
+        for a in actions:
+            self.assertIn(a, t._legal_actions(seat, seat.hands[t.current_hand_idx]))
+            t.execute_action("P", a)
+        return t, seat, seat.player.balance - 100000
+
+    def test_shoe_has_no_tens_and_dealer_shows_one_card(self):
+        t, seat = pontoon_deal(("9♠", "7♥"), "K♦")
+        shoe = make_table({"variant": "pontoon"}).shoe
+        self.assertEqual(len(shoe.cards), 8 * 48)
+        self.assertFalse(any(c.rank == "10" for c in shoe.cards))
+        self.assertEqual([str(c) for c in t.dealer_hand.cards], ["K♦"])
+        self.assertEqual(t.view_for("P")["dealerHand"], {"cards": ["K♦"], "total": 10})
+
+    def test_rules_are_fixed_whatever_the_settings_say(self):
+        s = make_table({"variant": "pontoon", "numDecks": 2, "peekOnTen": True}).settings
+        self.assertEqual((s["numDecks"], s["dealerHitsSoft17"], s["peekOnTen"]), (8, True, False))
+
+    def test_side_bets_are_off(self):
+        t = make_table({"variant": "pontoon"})
+        t.add_player("P", [1], 100, 50, 50)
+        self.assertEqual((t.seats[0].perfect_pairs_amount, t.seats[0].twentyone_plus_3_amount), (0, 0))
+
+    def test_pontoon_pays_at_once_and_beats_a_dealer_pontoon(self):
+        t, seat = pontoon_deal([("A♠", "K♥"), ("9♠", "9♥")], "K♦", ["A♣"], seats=(1, 2))
+        self.assertEqual((seat.hands[0].outcome, seat.hands[0].payout), ("blackjack", 250))
+        self.assertEqual(t.game_state, "playing")
+        t.execute_action("P", "stand")
+        self.assertTrue(t.dealer_hand.is_blackjack())
+        self.assertEqual(seat.player.balance, 100000 + 150 - 100)
+
+    def test_lone_pontoon_against_an_ace_skips_insurance(self):
+        t, seat = pontoon_deal(("A♠", "K♥"), "A♦")
+        self.assertEqual(t.game_state, "game_over")
+        self.assertEqual(seat.player.balance, 100150)
+
+    def test_player_21_wins_even_if_dealer_would_tie(self):
+        t, seat, net = self.play(("9♠", "5♥"), "K♦", ["7♣"], "hit")
+        self.assertEqual((t.game_state, net), ("game_over", 100))
+
+    def test_bonus_21s(self):
+        cases = [
+            (("2♠", "3♥"), "9♦", ["4♣", "5♦", "7♦"], 150),
+            (("2♠", "3♥"), "9♦", ["4♣", "2♦", "3♦", "7♦"], 200),
+            (("2♠", "2♥"), "9♦", ["2♣", "2♦", "3♦", "3♣", "7♦"], 300),
+            (("6♠", "7♥"), "9♦", ["8♣"], 150),
+            (("8♥", "6♥"), "9♦", ["7♥"], 200),
+            (("6♠", "7♠"), "9♦", ["8♠"], 300),
+            (("7♠", "7♥"), "9♦", ["7♣"], 150),
+            (("7♣", "7♣"), "9♦", ["7♣"], 200),
+            (("7♠", "7♠"), "9♦", ["7♠"], 300),
+            (("7♣", "7♣"), "7♦", ["7♣"], 200 + 5000),
+            (("9♣", "5♣"), "7♦", ["7♣"], 100),
+        ]
+        for player, up, rest, want in cases:
+            with self.subTest(player=player, rest=rest):
+                _, seat, net = self.play(player, up, rest, *["hit"] * len(rest))
+                self.assertEqual(net, want)
+
+    def test_super_bonus_by_bet_size(self):
+        for bet, extra in ((5, 0), (10, 1000), (99, 1000), (100, 5000)):
+            _, _, net = self.play(("7♥", "7♥"), "7♦", ["7♥"], "hit", bet=bet)
+            self.assertEqual(net, 2 * bet + extra)
+
+    def test_no_bonus_after_doubling_or_split_super_bonus(self):
+        _, _, net = self.play(("6♠", "7♠"), "9♦", ["8♠"], "double")
+        self.assertEqual(net, 200)
+        # Split 7s: suited 7-7-7 still pays 2:1, but not the super bonus.
+        _, _, net = self.play(("7♥", "7♥"), "7♦", ["7♥", "K♠", "7♥", "K♣", "K♥"],
+                              "split", "hit", "stand")
+        self.assertEqual(net, 200 + 0)      # 17 v 17 pushes
+
+    def test_aces_held_when_doubling_count_as_one(self):
+        t, seat = pontoon_deal(("A♠", "7♥"), "6♦", ["2♣"])
+        t.execute_action("P", "double")
+        self.assertEqual(seat.hands[0].total(), 10)
+        t, seat = pontoon_deal(("6♠", "4♥"), "6♦", ["A♣"])
+        t.execute_action("P", "double")
+        self.assertEqual(seat.hands[0].total(), 21)
+        self.assertEqual(seat.player.balance, 100200)
+
+    def test_rescue_after_a_double(self):
+        t, seat, net = self.play(("6♠", "5♥"), "K♦", ["2♣"], "double", "rescue")
+        self.assertEqual((net, seat.hands[0].outcome, len(t.dealer_hand.cards)), (-100, "loss", 1))
+
+    def test_dealer_pontoon_returns_the_double(self):
+        _, _, net = self.play(("6♠", "5♥"), "K♦", ["9♣", "A♦"], "double", "stand")
+        self.assertEqual(net, -100)
+
+    def test_dealer_pontoon_takes_busts_and_one_bet_per_live_hand(self):
+        # 8s split: first hand busts after 8-6-K, second stands on 18.
+        _, _, net = self.play(("8♠", "8♥"), "K♦", ["6♣", "K♠", "K♥", "A♦"],
+                              "split", "hit", "stand")
+        self.assertEqual(net, -200)
+
+    def test_split_to_three_and_no_further(self):
+        t, seat, _ = self.play(("8♠", "8♥"), "6♦", ["8♣", "8♦", "8♣", "8♥"], "split", "split")
+        self.assertEqual(len(seat.hands), 3)
+        self.assertNotIn("split", t._legal_actions(seat, seat.hands[0]))
+
+    def test_split_aces_one_card_each_but_may_resplit(self):
+        t, seat, _ = self.play(("A♠", "A♥"), "6♦", ["A♣", "5♦"], "split")
+        self.assertEqual(t._legal_actions(seat, seat.hands[0]), {"stand", "split"})
+        t, seat, _ = self.play(("A♠", "A♥"), "6♦", ["K♣", "5♦"], "split")
+        self.assertEqual((seat.hands[0].outcome, seat.hands[0].payout), ("win", 200))
+        self.assertEqual(t.game_state, "game_over")
+
+    def test_surrender(self):
+        _, _, net = self.play(("K♠", "6♥"), "K♦", ["9♣"], "surrender")
+        self.assertEqual(net, -50)
+        _, _, net = self.play(("K♠", "6♥"), "K♦", ["A♣"], "surrender")
+        self.assertEqual(net, -100)
+        t, seat = pontoon_deal(("K♠", "6♥"), "9♦")
+        self.assertNotIn("surrender", t._legal_actions(seat, seat.hands[0]))
+
+    def test_insurance_is_settled_by_the_dealers_draw(self):
+        _, _, net = self.play(("K♠", "9♥"), "A♦", ["K♣"], "stand", insurance=True)
+        self.assertEqual(net, -100 + 100)
+        _, _, net = self.play(("K♠", "9♥"), "A♦", ["7♣"], "stand", insurance=True)
+        self.assertEqual(net, 100 - 50)
+        # The player busts: the dealer still draws one card for the insurance.
+        t, _, net = self.play(("K♠", "6♥"), "A♦", ["K♥", "Q♣"], "hit", insurance=True)
+        self.assertEqual((net, len(t.dealer_hand.cards)), (0, 2))
+
+    def test_must_draw_below_12_even_on_timeout(self):
+        t, seat = pontoon_deal(("2♠", "3♥"), "6♦", ["2♣", "9♦"])
+        self.assertNotIn("stand", t._legal_actions(seat, seat.hands[0]))
+        from rooms import Room
+        room = Room("R", t, 0)
+        room.join("sid", "P")
+        room.leave("P")
+        room.disconnect("sid", 0)
+        room.advance(0)
+        self.assertGreaterEqual(seat.hands[0].total() if seat.hands else 12, 12)
+        self.assertEqual(t.game_state, "betting")
+        self.assertFalse(t.round_mistakes)
+
+    def test_snapshot_round_trip_after_a_double(self):
+        t, seat, _ = self.play(("A♠", "7♥"), "6♦", ["2♣"], "double")
+        r = restore_table(json.loads(json.dumps(t.to_snapshot())))
+        self.assertEqual(r.to_snapshot(), t.to_snapshot())
+        self.assertEqual(r.seats[0].hands[0].total(), 10)
+        r.execute_action("P", "rescue")
+        self.assertEqual(r.seats[0].player.balance, 99900)
+
+    def test_count_balances_without_tens(self):
+        t, _ = pontoon_deal(("9♠", "7♥"), "K♦")
+        fresh = make_table({"variant": "pontoon"})
+        self.assertEqual(fresh.running_count, -32)
+        self.assertEqual(fresh.running_count + sum(hi_lo(c) for c in fresh.shoe.cards), 0)
+
+    def test_every_offered_play_has_a_value_and_only_worse_ones_are_mistakes(self):
+        t, seat = pontoon_deal(("K♠", "6♥"), "7♦")
+        t.execute_action("P", "stand")
+        m = t.round_mistakes[0]
+        self.assertEqual((m["recommended_action"], m["variant"]), ("HIT", "pontoon"))
+        t, seat = pontoon_deal(("K♠", "8♥"), "7♦")
+        t.execute_action("P", "stand")
+        self.assertEqual(t.round_mistakes, [])
+
+    def test_money_invariant_over_many_rounds(self):
+        from sim import run_sim
+        r = run_sim(rounds=3000, seed=5, settings={"variant": "pontoon"})
+        self.assertTrue(r["invariant_ok"], r)
+
+    def test_bots_play_pontoon(self):
+        app = _import_app()
+        t = make_table({"variant": "pontoon"})
+        app._seed_bots(t, 3)
+        for _ in range(20):
+            t.deal_initial()
+            app._run_bots(t)
+            self.assertEqual(t.game_state, "game_over")
+            t.reset_round()
+            app._run_bots(t)
+
+
+class TestPontoonSolver(unittest.TestCase):
+
+    def test_chart_files_match_the_solver(self):
+        import build_charts
+        import pontoon_solver
+        with open(build_charts.PONTOON_PATH, encoding="utf-8") as f:
+            stored = json.load(f)
+        built = build_charts.pontoon_chart(
+            [pontoon_solver.upcard_summary(u) for u in pontoon_solver.UPCARDS])
+        self.assertEqual(stored, built)
+        with open(build_charts.JS_PATH, encoding="utf-8") as f:
+            self.assertIn(f"export const PONTOON_CHART = {json.dumps(stored, indent=1)}\n", f.read())
+
+    def test_edge_is_close_to_the_published_figure(self):
+        from pontoon import CHART
+        self.assertAlmostEqual(CHART["houseEdgePct"], 0.49, delta=0.03)
 
 
 if __name__ == '__main__':

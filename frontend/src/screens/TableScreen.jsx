@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AssessmentOverlay } from '../components/Assessment'
 import { ChipPicker } from '../components/table/ChipPicker'
 import { CutDeckModal } from '../components/table/CutDeckModal'
@@ -21,12 +21,18 @@ export function TableScreen({
 }) {
   const { tableState, soloMode, roomCode, send } = room
   const view = tableView(tableState, profile)
-  const { gameState, isMyTurn, activeHand, learner, myBalance } = view
+  const { gameState, isMyTurn, activeHand, learner, myBalance, pontoon } = view
 
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [chipPickerOpen, setChipPickerOpen] = useState(false)
   const [cutOpen, setCutOpen] = useState(false)
   const { toast, showToast, copyText } = useToast()
+
+  // Pontoon has no side bets, so chips can only go on the main bet.
+  const { setActiveTab } = bets
+  useEffect(() => { if (pontoon) setActiveTab('main') }, [pontoon, setActiveTab])
+  const pp = pontoon ? 0 : bets.pp
+  const t3 = pontoon ? 0 : bets.t3
 
   // ── What the player can do ────────────────────────────────────────
 
@@ -44,7 +50,7 @@ export function TableScreen({
   const lockBets = () => {
     if (bets.selectedSeats.length === 0) { alert('Select at least one seat.'); return }
     if (bets.main <= 0) { alert('Main bet must be > 0.'); return }
-    send('sit_player', { seats: bets.selectedSeats, main_bet: bets.main, pp_bet: bets.pp, t3_bet: bets.t3 })
+    send('sit_player', { seats: bets.selectedSeats, main_bet: bets.main, pp_bet: pp, t3_bet: t3 })
     bets.clearSeats()
   }
 
@@ -56,7 +62,7 @@ export function TableScreen({
 
   const submitAction = (action) => {
     if (action === 'hit') audio.playDeal()
-    if (action === 'stand') audio.playStand()
+    if (['stand', 'surrender', 'rescue'].includes(action)) audio.playStand()
     if (action === 'double' || action === 'split') audio.playChip()
     send('submit_action', { action })
   }
@@ -68,14 +74,14 @@ export function TableScreen({
   const theme = tableState?.settings?.tableTheme || settings.tableTheme || 'green'
   const learning = gameMode === 'LEARNER'
   const playEv = learning && settings.showStrategyHints !== false ? learner?.evPct : null
-  const totalBet = view.betOnTable || (bets.selectedSeats.length * (bets.main + bets.pp + bets.t3))
+  const totalBet = view.betOnTable || (bets.selectedSeats.length * (bets.main + pp + t3))
 
   return (
     <div className="h-screen w-screen relative overflow-hidden font-sans table-room" data-theme={theme}>
       {/* themed studio backdrop — sharp behind the table, dark toward the felt */}
       <div className="table-bg" style={{ backgroundImage: `url('${backdropUrl}')` }} />
 
-      <TableStage view={view} theme={theme} numDecks={settings.numDecks} username={profile?.username}
+      <TableStage view={view} theme={theme} shoeSize={(tableState?.settings?.numDecks || 6) * (pontoon ? 48 : 52)} username={profile?.username}
         bets={bets} queued={queued} dealStep={dealStepFor(settings.dealSpeed)}
         onToggleSeat={toggleSeat} onQuickAction={quickAction} />
 
@@ -84,7 +90,7 @@ export function TableScreen({
           onReload={reload} onLobby={onLobby} onClose={() => setOptionsOpen(false)} />
       )}
       {chipPickerOpen && (
-        <ChipPicker bets={bets} onAddChip={addChip} onUndoChip={undoChip}
+        <ChipPicker bets={bets} sideBets={!pontoon} onAddChip={addChip} onUndoChip={undoChip}
           onLock={lockBets} onClose={() => setChipPickerOpen(false)} />
       )}
 
@@ -101,13 +107,13 @@ export function TableScreen({
         </div>
       )}
 
-      {view.result && <ResultPopup result={view.result} delayMs={dealerRevealMs(view.dealer)} />}
+      {view.result && <ResultPopup result={view.result} delayMs={dealerRevealMs(view.dealer, view.dealerDealt)} />}
 
       {gameState === 'playing' && isMyTurn && (
         <DecisionDock tableState={tableState} activeHand={activeHand} playEv={playEv} onAction={submitAction} />
       )}
 
-      <TopBar roomCode={soloMode ? null : roomCode} gameMode={gameMode} setGameMode={setGameMode}
+      <TopBar title={pontoon ? 'Salon Privé Pontoon' : 'Salon Privé Blackjack'} roomCode={soloMode ? null : roomCode} gameMode={gameMode} setGameMode={setGameMode}
         onCopyCode={() => copyText(roomCode, 'Room code copied')}
         onOptions={() => setOptionsOpen(true)} onLobby={onLobby} />
 

@@ -159,7 +159,7 @@ const crescentPath = (cx, cy, rIx, rIy, rOx, rOy, a0, a1) =>
   `M ${ePt(cx, cy, rIx, rIy, a0)} A ${rIx} ${rIy} 0 0 1 ${ePt(cx, cy, rIx, rIy, a1)} ` +
   `L ${ePt(cx, cy, rOx, rOy, a1)} A ${rOx} ${rOy} 0 0 0 ${ePt(cx, cy, rOx, rOy, a0)} Z`
 
-function BetSpot({ x, y, t }) {
+function BetSpot({ x, y, t, sideBets }) {
   // main circle sized to a chip; crescents are small and hug it tightly
   const rx = 27, ry = 15
   const rIx = 31, rIy = 18, rOx = 43, rOy = 25
@@ -168,6 +168,7 @@ function BetSpot({ x, y, t }) {
       {/* main circle */}
       <ellipse cx={x} cy={y} rx={rx} ry={ry} fill="rgba(0,0,0,0.12)" stroke={t.ring} strokeWidth="2" />
       <ellipse cx={x} cy={y} rx={rx - 4} ry={ry - 2.6} fill="none" stroke={t.ringInner} strokeWidth="1" />
+      {sideBets && <>
       {/* 21+3 — left crescent */}
       <path d={crescentPath(x, y, rIx, rIy, rOx, rOy, 118, 242)}
         fill="rgba(0,0,0,0.12)" stroke={t.side} strokeWidth="1.2" />
@@ -178,12 +179,19 @@ function BetSpot({ x, y, t }) {
         fill="rgba(0,0,0,0.12)" stroke={t.side} strokeWidth="1.2" />
       <text x={x + 40} y={y + 2} fill={t.sideText} fontSize="5.2" textAnchor="middle"
         fontFamily="Inter, sans-serif" fontWeight="800" letterSpacing="0.2">PAIRS</text>
+      </>}
     </g>
   )
 }
 
-export function Table2D({ theme = 'green', shoeFill = 0.85, discardFill = 0.15, className = '', style }) {
+const FELT_TEXT = {
+  classic: ['BLACKJACK PAYS 3 TO 2', 'Dealer must stand on 17 and must draw to 16'],
+  pontoon: ['PONTOON PAYS 3 TO 2', 'Every player 21 wins at once · Dealer draws on soft 17'],
+}
+
+export function Table2D({ theme = 'green', variant = 'classic', shoeFill = 0.85, discardFill = 0.15, className = '', style }) {
   const t = THEMES[theme] || THEMES.green
+  const [headline, dealerRule] = FELT_TEXT[variant]
   const smoothShoe = useSmoothed(shoeFill)
   const smoothDiscard = useSmoothed(discardFill)
 
@@ -233,11 +241,11 @@ export function Table2D({ theme = 'green', shoeFill = 0.85, discardFill = 0.15, 
       {/* felt lettering */}
       <text fontFamily="Georgia, 'Times New Roman', serif" fontWeight="700" fill={t.text}>
         <textPath href="#arcBJ" startOffset="50%" textAnchor="middle"
-          style={{ fontSize: 30, letterSpacing: '2px' }}>BLACKJACK PAYS 3 TO 2</textPath>
+          style={{ fontSize: 30, letterSpacing: '2px' }}>{headline}</textPath>
       </text>
       <text fontFamily="Georgia, serif" fill={t.textDim}>
         <textPath href="#arcSub" startOffset="50%" textAnchor="middle"
-          style={{ fontSize: 14.5 }}>Dealer must stand on 17 and must draw to 16</textPath>
+          style={{ fontSize: 14.5 }}>{dealerRule}</textPath>
       </text>
       <text fontFamily="Georgia, serif" fontWeight="700" fill={t.text}>
         <textPath href="#arcIns" startOffset="50%" textAnchor="middle"
@@ -249,7 +257,7 @@ export function Table2D({ theme = 'green', shoeFill = 0.85, discardFill = 0.15, 
       <DiscardRack fill={smoothDiscard} />
 
       {/* 7 betting spots */}
-      {SEAT_ANCHORS.map((s) => <BetSpot key={s.seat} x={s.x} y={s.y} t={t} />)}
+      {SEAT_ANCHORS.map((s) => <BetSpot key={s.seat} x={s.x} y={s.y} t={t} sideBets={variant === 'classic'} />)}
     </svg>
   )
 }

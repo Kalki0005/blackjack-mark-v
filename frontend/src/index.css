@@ -275,6 +275,12 @@ body {
 }
 .hand-badge { font-size: 11px; padding: 1px 8px; }
 .hand-badge--bj { color: var(--gold-light); border-color: var(--gold); box-shadow: 0 0 10px rgba(201,162,39,0.35); }
+.hand-note {
+  font-size: 10px; font-weight: 800; line-height: 1.2; text-align: center;
+  max-width: 130px; padding: 2px 7px; border-radius: 8px;
+  color: var(--gold-light); background: rgba(0,0,0,0.78);
+}
+.result-detail { font-size: 15px; font-weight: 700; color: var(--gold-light); margin-top: 4px; }
 .hand-badge--bust { color: #f87171; border-color: #7f1d1d; }
 .hand-badge--win { color: #5be39a; border-color: #1f8a4c; box-shadow: 0 0 10px rgba(94,234,144,0.4); }
 .hand-badge--active { color: #4ade80; border-color: #166534; box-shadow: 0 0 12px rgba(74,222,128,0.3); }
@@ -327,8 +333,9 @@ body {
    never over any hand), Evolution-style: "MAKE YOUR DECISION", timer bar,
    then the action buttons. */
 .decision-dock {
-  position: absolute; left: 50%; top: 30%; transform: translate(-50%, -50%);
-  z-index: 30;
+  /* `translate`, not `transform`: the pop-in animation would replace a transform */
+  position: absolute; left: 50%; top: 30%; translate: -50% -50%;
+  z-index: 30; width: max-content; max-width: 96vw;
   display: flex; flex-direction: column; align-items: center; gap: 10px;
   pointer-events: auto; text-align: center;
   animation: popIn 0.3s cubic-bezier(0.34,1.56,0.64,1) both;
@@ -337,6 +344,7 @@ body {
   font-size: 11px; font-weight: 800; letter-spacing: 0.28em; text-transform: uppercase;
   color: rgba(255,255,255,0.85); text-shadow: 0 2px 10px rgba(0,0,0,0.9);
 }
+.decision-dock .center-actions { flex-wrap: wrap; justify-content: center; }
 .decision-dock .center-actions .action-btn { min-width: 90px; min-height: 60px; }
 
 /* Timer ring */

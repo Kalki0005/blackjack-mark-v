@@ -4,25 +4,32 @@
 export const dealStepFor = (speed) => ({ fast: 0.09, normal: 0.16, slow: 0.28 }[speed] || 0.16)
 
 /** How long the dealer's drawn cards take to land, before a result may show. */
-export function dealerRevealMs(dealer) {
-  const draws = Math.max(0, (dealer?.cards?.length || 0) - 2)
+export function dealerRevealMs(dealer, dealt = 2) {
+  const draws = Math.max(0, (dealer?.cards?.length || 0) - dealt)
   return draws > 0 ? (0.2 + (draws - 1) * 0.45 + 0.6) * 1000 : 250
 }
 
 /** A seat's main stake: every hand once dealt (splits and doubles add to it), else the bet placed. */
 export const seatStake = (seat) => (seat.hands?.length ? seat.hands.reduce((s, h) => s + (h.bet || 0), 0) : seat.bet)
 
+/** Cards the dealer takes in the deal. In Pontoon the second comes after everyone has played. */
+export const dealerCardsDealt = (tableState) => (tableState?.settings?.variant === 'pontoon' ? 1 : 2)
+
 // Round result for the centre popup — derived entirely from hand payouts.
 function roundResult(mySeats) {
   let roundReturn = 0, anyWin = false, anyPush = false
+  const hands = mySeats.flatMap(s => s.hands || [])
   mySeats.forEach(s => (s.hands || []).forEach(h => {
     roundReturn += h.payout || 0
     if (h.outcome === 'win' || h.outcome === 'blackjack') anyWin = true
     if (h.outcome === 'push') anyPush = true
   }))
-  if (anyWin) return { kind: 'win', headline: 'You Win', amount: roundReturn }
+  if (anyWin) return { kind: 'win', headline: 'You Win', amount: roundReturn, detail: hands.filter(h => h.note && h.payout > h.bet).map(h => h.note).join(' · ') }
   if (anyPush) return { kind: 'push', headline: 'Push', amount: roundReturn }
-  if (mySeats.length > 0) return { kind: 'loss', headline: 'Dealer Wins', amount: 0 }
+  if (mySeats.length > 0) {
+    const gaveUp = hands.length === 1 && hands[0].payout > 0 && hands[0].note
+    return { kind: 'loss', headline: gaveUp || 'Dealer Wins', amount: roundReturn }
+  }
   return { kind: 'push', headline: 'Round Over', amount: 0 }
 }
 
@@ -37,6 +44,8 @@ export function tableView(tableState, profile) {
   const activeSeat = seats.find(s => s.isActiveTurn)
 
   return {
+    pontoon: tableState?.settings?.variant === 'pontoon',
+    dealerDealt: dealerCardsDealt(tableState),
     seats, dealer, gameState, activeHandIndex, mySeats, activeSeat,
     logs: tableState?.logs || [],
     counting: tableState?.cardCounting || { runningCount: 0, trueCount: 0, remainingCards: 312 },

@@ -1,6 +1,7 @@
-# Asian Pontoon: the rules to build
+# Asian Pontoon: rules and design
 
-The no-10s game played at Genting Highlands. Status: **proposed**, not built yet.
+The no-10s game played at Genting Highlands. Status: **built** (`backend/pontoon.py`); the owner
+confirmed on 27 December 2026 that these rules match what they played.
 
 ## Rules
 
@@ -13,9 +14,9 @@ The no-10s game played at Genting Highlands. Status: **proposed**, not built yet
 | Player's 21 | Always wins, paid at once | Can tie or lose |
 | Other ties | Push | Push |
 | Double | First two cards, also after a split. Aces already in the hand count as 1; an ace drawn may be 11. Pays 1:1, no bonus | First two cards |
-| Rescue | After doubling against an ace or picture, without busting: give up the original bet, take back the double | None |
+| Rescue | After doubling, without busting: give up the original bet, take back the double | None |
 | Split | Twice, to three hands. Aces can be resplit; one card each. 21 after a split is not a pontoon | To four hands; aces not resplit |
-| Dealer pontoon | Takes busted bets plus one original bet; live doubles and splits are returned | Takes everything |
+| Dealer pontoon | Takes busted bets, plus the original bet of each hand still in play; doubles are returned | Takes everything |
 | Surrender | First two cards, against an ace or picture: lose half, or all if the dealer makes pontoon | None |
 | Insurance | 2:1 against an ace | 2:1 |
 | Minimum | Below 12 you must draw (or double or split) | None |
@@ -29,11 +30,20 @@ Bonus 21s (not after doubling):
 | 7 or more cards; or 6-7-8 or 7-7-7 in spades | 3:1 |
 | Super bonus: suited 7-7-7 against a dealer 7, no split or double | Extra 1,000 (bets 10-99) or 5,000 (100+) |
 
-## House edge (`backend/pontoon_edge.py`)
+## House edge (`backend/pontoon_solver.py`)
 
-- These rules: **0.496%**. Published for Malaysia: 0.49%.
-- Doubling on any number of cards: 0.336%. Published: 0.34%.
+- These rules: **0.507%** before the super bonus. Published for Malaysia: 0.49%.
+- Simulation of the real engine, 8 million rounds at $100, super bonus included: 0.491% (standard
+  error about 0.04 points).
 - Surrender adds nothing: hitting is always at least as good, because 21 wins at once.
+
+Two rules changed from the first draft, after testing both readings against six published edges:
+
+- **Dealer pontoon.** The draft said "one original bet" in total. Wizard of Odds describes Genting's
+  rule as one original bet from *each* live hand, which only matters after a split.
+- **Rescue** is allowed against any dealer card, as on the Sentosa sheet. That gives 0.50% for
+  Malaysia and 0.34% for doubling on any number of cards (published: 0.49% and 0.34%); limiting it
+  to an ace or picture gives 0.52% and 0.36%. It is only ever right against 8 or higher.
 
 ## Sources and confidence
 
@@ -43,15 +53,17 @@ Bonus 21s (not after doubling):
 - Everything else: the official "Pontoon Plus" sheet of Resorts World Sentosa, Genting's sister
   casino (version 6, 13 February 2026). **Assumed, not confirmed, to match Genting Highlands:**
   the 5/6/7-card and 6-7-8 payouts, insurance, the below-12 rule, and rescue.
-- Rescue is limited to an ace or picture (as in Australia) because that fits the published edge.
-  Sentosa allows it against any card; that would be 0.48%.
 - Sentosa differs: three splits, aces split once, and a dealer pontoon takes all split bets (0.55%).
 - One source disputes that Malaysia limits doubling to two cards.
 
-## What the build needs
+## How it is built
 
-1. Engine: a rule set per table, 48-card shoe, no hole card, instant 21s, bonuses, rescue, surrender.
-2. Solver and charts: best play depends on the number of cards held, so charts need that too.
-3. Table: Rescue and Surrender buttons, bonus call-outs, one dealer card until the draw.
-4. Classic / Pontoon choice in the menu, and a Pontoon lesson in the Learning Hub.
-5. Perfect Pairs and 21+3 odds are set for 52-card decks: recompute them or leave them off.
+- `pontoon.py`: `PontoonTable`, a `Table` with the differences above. `make_table` picks the game
+  from `settings.variant`. The deck count and dealer rules are fixed.
+- `pontoon_solver.py`: exact EVs, including the number of cards held and suited 6-7-8 / 7-7-7 draws.
+  Hints use the exact cards. Following the chart is not graded as a mistake unless it costs 2% or more.
+- `build_charts.py` writes the chart to `pontoon_chart.json` and `strategyCharts.js`. A digit n means
+  "stand, but hit with n or more cards".
+- A player who runs out of time stands, or draws first while below 12.
+- Hi-Lo starts at -32: the missing 10s are 32 high cards.
+- Perfect Pairs and 21+3 are off: their odds are set for 52-card decks.

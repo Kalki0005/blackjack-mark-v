@@ -105,10 +105,10 @@ export default function App() {
   // ── Tables ────────────────────────────────────────────────────────
 
   // Solo "Play" — a private, unlisted table that isn't a shareable room.
-  const playSolo = () => {
+  const playSolo = (variant) => {
     setGameMode('STANDARD')
     review.reset()
-    room.createSolo(settings)
+    room.createSolo({ ...settings, variant })
   }
 
   const openCreateScreen = () => { room.clearCreatedRoom(); setScreen('CREATE') }

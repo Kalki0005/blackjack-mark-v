@@ -1,0 +1,229 @@
+import { useState } from 'react'
+import { PlayingCard } from './casino/PlayingCard'
+import { DEALER_KEYS, pontoonMove } from '../lib/strategy'
+import { PONTOON_CHART } from '../lib/strategyCharts'
+
+const SUITS = ['♠', '♥', '♦', '♣']
+const any = (list) => list[Math.floor(Math.random() * list.length)]
+const dealerLabel = (v) => (v === 11 ? 'A' : v === 10 ? 'J Q K' : String(v))
+const MOVES = {
+  hit: { code: 'H', label: 'Hit', color: '#5be39a', bg: 'rgba(30,160,90,0.55)' },
+  stand: { code: 'S', label: 'Stand', color: '#ff8585', bg: 'rgba(180,35,35,0.55)' },
+  double: { code: 'D', label: 'Double', color: '#f5b042', bg: 'rgba(200,120,10,0.55)' },
+  split: { code: 'P', label: 'Split', color: '#7fb2ff', bg: 'rgba(45,100,220,0.5)' },
+}
+const DEPENDS = { label: 'Depends on cards', bg: 'rgba(130,95,190,0.6)' }
+
+const RULES = [
+  ['The deck', '8 decks, no 10s', 'Jacks, Queens and Kings stay. Fewer ten-value cards means you bust less, but you also make fewer pontoons.'],
+  ['The dealer', 'One card until you have finished', 'The second card is drawn after everyone has played. The dealer hits soft 17.'],
+  ['Your 21', 'Always wins, paid at once', 'It does not matter what the dealer makes later. This is what pays for the missing 10s.'],
+  ['Pontoon', 'Ace + picture pays 3:2', 'Two cards only, and not after a split.'],
+  ['Below 12', 'You must draw', 'Or double or split. Standing is not offered.'],
+  ['Double', 'First two cards', 'Aces you already hold count as 1. The win pays 1:1, with no bonus.'],
+  ['Rescue', 'After a double', 'Don’t like the card? Give up your original bet and take the double back.'],
+  ['Split', 'Up to three hands', 'Split aces get one card each, and can be split again.'],
+  ['Dealer pontoon', 'Costs one bet per live hand', 'Doubled money comes back. Hands that already busted stay lost.'],
+  ['Surrender', 'Against an ace or picture', 'You lose half, or everything if the dealer has a pontoon. It is never the best play.'],
+  ['Insurance', 'Against an ace, pays 2:1', 'Settled when the dealer draws the second card. With no 10s it is an even worse bet than at blackjack.'],
+  ['Counting', 'Hi-Lo starts at −32', 'Taking out the 10s removes 32 high cards, so the count starts low. The bets and plays taught in the counting course are for the classic table.'],
+]
+
+const BONUSES = [
+  ['5-card 21', '3:2'],
+  ['6-7-8 or 7-7-7, mixed suits', '3:2'],
+  ['6-card 21', '2:1'],
+  ['6-7-8 or 7-7-7, all one suit', '2:1'],
+  ['21 with 7 or more cards', '3:1'],
+  ['6-7-8 or 7-7-7, all spades', '3:1'],
+  ['Suited 7-7-7 against a dealer 7', '+$1,000, or +$5,000 on a $100 bet'],
+]
+
+const TABS = {
+  hard: { label: 'Hard totals', rows: [18, 17, 16, 15, 14, 13, 12, 11, 10, 9].map(t => [t === 18 ? '18+' : String(t), String(t)]) },
+  soft: { label: 'Soft totals', rows: [20, 19, 18, 17, 16, 15, 14, 13].map(t => [`A,${t - 11}`, String(t)]) },
+  pairs: { label: 'Pairs', rows: ['A', '10', '9', '8', '7', '6', '5', '4', '3', '2'].map(r => [r === '10' ? 'J Q K' : `${r},${r}`, r]) },
+}
+
+function explain({ label, dealerVal, move, from }) {
+  const vs = `${label} against ${dealerLabel(dealerVal)}`
+  if (from) return `${vs}: stand with ${from - 1} cards or fewer, but hit with ${from} or more. The closer you are to a 5, 6 or 7-card 21, the more the next card can pay.`
+  return `${vs}: ${MOVES[move].label.toLowerCase()}.`
+}
+
+function PontoonChart() {
+  const [tab, setTab] = useState('hard')
+  const [sel, setSel] = useState(null)
+  return (
+    <div className="lh-card">
+      <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
+        <div className="lh-kicker">The Pontoon chart</div>
+        <div className="lh-chart-tabs">
+          {Object.entries(TABS).map(([k, t]) => (
+            <button key={k} onClick={() => { setTab(k); setSel(null) }} className={`lh-chart-tab ${tab === k ? 'lh-chart-tab--on' : ''}`}>{t.label}</button>
+          ))}
+        </div>
+      </div>
+      <p className="lh-note mb-2">A number means the play depends on how many cards you hold: <b className="text-white">5</b> is “stand, but hit with 5 or more cards”.</p>
+      <div className="lh-legend">
+        {Object.entries(MOVES).map(([k, m]) => (
+          <span key={k} className="lh-legend-item"><span className="lh-legend-swatch" style={{ background: m.bg, color: m.color }}>{m.code}</span>{m.label}</span>
+        ))}
+        <span className="lh-legend-item"><span className="lh-legend-swatch" style={{ background: DEPENDS.bg, color: '#fff' }}>5</span>{DEPENDS.label}</span>
+      </div>
+      <div className="lh-chart-scroll">
+        <table className="lh-chart">
+          <thead>
+            <tr>
+              <th className="lh-chart-corner">You ↓ · Dealer →</th>
+              {DEALER_KEYS.map(d => <th key={d}>{dealerLabel(d)}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {TABS[tab].rows.map(([label, row]) => (
+              <tr key={label}>
+                <td className="lh-chart-rowlbl">{label}</td>
+                {DEALER_KEYS.map(dealerVal => {
+                  const { move, from } = pontoonMove(tab, row, dealerVal)
+                  const on = sel?.label === label && sel.dealerVal === dealerVal
+                  return (
+                    <td key={dealerVal}>
+                      <button className={`lh-cell ${on ? 'lh-cell--on' : ''}`} style={{ background: from ? DEPENDS.bg : MOVES[move].bg, color: '#fff' }}
+                        onClick={() => setSel(on ? null : { label, dealerVal, move, from })}>
+                        {from || MOVES[move].code}
+                      </button>
+                    </td>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {sel && <div className="lh-cell-explain lh-fade-in">{explain(sel)}</div>}
+    </div>
+  )
+}
+
+const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', 'J', 'Q', 'K']
+const value = (r) => (r === 'A' ? 1 : 'JQK'.includes(r) ? 10 : Number(r))
+
+function drawQuiz() {
+  for (;;) {
+    const size = any([2, 2, 3, 4, 5])
+    const ranks = Array.from({ length: size }, () => any(RANKS))
+    const low = ranks.reduce((s, r) => s + value(r), 0)
+    const soft = ranks.includes('A') && low <= 11
+    const total = soft ? low + 10 : low
+    if (total < 9 || total > 20 || (!soft && total > 18)) continue
+    const pair = size === 2 && value(ranks[0]) === value(ranks[1])
+    const upRank = any(RANKS)
+    const dealerVal = upRank === 'A' ? 11 : value(upRank)
+    const row = pair ? (ranks[0] === 'A' ? 'A' : String(value(ranks[0]))) : String(total)
+    const kind = pair ? 'pairs' : soft ? 'soft' : 'hard'
+    const suits = ranks.map((_, i) => SUITS[i % 4])       // mixed, so no suited bonus draw
+    return {
+      cards: ranks.map((r, i) => r + suits[i]), up: upRank + any(SUITS), dealerVal,
+      label: `${pair ? 'pair' : `${soft ? 'soft' : 'hard'} ${total}`} · ${size} cards`,
+      ...pontoonMove(kind, row, dealerVal, size),
+    }
+  }
+}
+
+function PontoonTrainer() {
+  const [q, setQ] = useState(drawQuiz)
+  const [picked, setPicked] = useState(null)
+  const [streak, setStreak] = useState(0)
+  const right = picked === q.move
+  const pick = (move) => {
+    if (picked) return
+    setPicked(move)
+    setStreak(s => (move === q.move ? s + 1 : 0))
+  }
+  return (
+    <div className="lh-card">
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <div className="lh-kicker">Pontoon trainer: count your cards</div>
+        <div className="lh-streak">Streak <b className="gold-text">{streak}</b></div>
+      </div>
+      <div className="lh-scene-row justify-center my-4">
+        <div>
+          <div className="lh-scene-lbl">{q.label}</div>
+          <div className="flex">{q.cards.map((c, i) => <PlayingCard key={`${c}-${i}`} cardStr={c} size="md" dealAnim style={{ marginLeft: i ? '-16px' : 0, zIndex: i }} />)}</div>
+        </div>
+        <span className="lh-vs">vs</span>
+        <div>
+          <div className="lh-scene-lbl">Dealer shows</div>
+          <PlayingCard cardStr={q.up} size="md" dealAnim />
+        </div>
+      </div>
+      <div className="lh-quiz-btns">
+        {Object.entries(MOVES).map(([k, m]) => (
+          <button key={k} onClick={() => pick(k)} style={{ '--qc': m.color }}
+            disabled={q.cards.length > 2 && (k === 'double' || k === 'split')}
+            className={`lh-quiz-btn ${picked && k === q.move ? 'lh-quiz-btn--right' : ''} ${picked === k && !right ? 'lh-quiz-btn--wrong' : ''} disabled:opacity-30`}>
+            {m.label}
+          </button>
+        ))}
+      </div>
+      {picked && (
+        <div className={`lh-quiz-result lh-fade-in ${right ? 'lh-quiz-result--right' : 'lh-quiz-result--wrong'}`}>
+          <b>{right ? 'Correct.' : `Best is ${MOVES[q.move].label}.`}</b>{' '}
+          {q.from && `Here you hit with ${q.from} or more cards, and you hold ${q.cards.length}.`}
+        </div>
+      )}
+      <button className="lh-btn lh-btn--gold w-full mt-3" onClick={() => { setQ(drawQuiz()); setPicked(null) }}>
+        {picked ? 'Next hand →' : 'Skip hand'}
+      </button>
+    </div>
+  )
+}
+
+export function PontoonSection() {
+  return (
+    <>
+      <h2 className="lh-h2 font-display">Asian Pontoon</h2>
+      <p className="lh-lead">The game played at Genting: blackjack without the 10s. In return every 21 you make wins on the spot, and long or special 21s pay extra. Played well, the house edge is <b className="text-white">{PONTOON_CHART.houseEdgePct.toFixed(2)}%</b>.</p>
+      <div className="lh-card">
+        <div className="lh-kicker">What is different</div>
+        <div className="lh-rulelist">
+          {RULES.map(([k, v, why]) => (
+            <div key={k} className="lh-ruleitem">
+              <div className="lh-ruleitem-head">
+                <span className="lh-scene-lbl">{k}</span>
+                <span className="text-white font-bold text-[13px] text-right">{v}</span>
+              </div>
+              <div className="lh-dim text-[12px] leading-relaxed">{why}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="lh-card">
+        <div className="lh-kicker">Bonus 21s</div>
+        <p className="lh-p">Not after doubling. The 7-7-7 jackpot also needs an unsplit hand and a bet of at least $10.</p>
+        <div className="lh-rulelist">
+          {BONUSES.map(([hand, pays]) => (
+            <div key={hand} className="lh-ruleitem lh-ruleitem-head">
+              <span className="lh-dim text-[13px]">{hand}</span>
+              <span className="text-white font-bold text-[13px] text-right">{pays}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <PontoonChart />
+      <div className="lh-card">
+        <div className="lh-kicker">When to rescue a double</div>
+        <p className="lh-p">Only against a strong dealer card. Rescue your double with this total or less:</p>
+        <div className="lh-rulelist">
+          {DEALER_KEYS.map((d, i) => [d, PONTOON_CHART.rescueUpTo[i]]).filter(([, t]) => t > 0).map(([d, t]) => (
+            <div key={d} className="lh-ruleitem lh-ruleitem-head">
+              <span className="lh-dim text-[13px]">Dealer {dealerLabel(d)}</span>
+              <span className="text-white font-bold text-[13px]">{t} or less</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <PontoonTrainer />
+    </>
+  )
+}

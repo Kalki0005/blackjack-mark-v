@@ -17,6 +17,7 @@ from auth import OneTimeCodes, RateLimiter, Sessions, signing_key
 from db import db, hash_password, check_password
 from models import User, PlayerStats, GameRoom, UserSettings
 from game import Table
+from pontoon import make_table, restore_table
 from rooms import Room
 
 def load_dotenv(path=None):
@@ -469,6 +470,7 @@ def get_public_rooms():
             "seatsTaken": seats_taken,
             "theme": (state.get("settings") or {}).get("tableTheme", "green"),
             "decks": (state.get("settings") or {}).get("numDecks", 6),
+            "variant": (state.get("settings") or {}).get("variant", "classic"),
             "gameState": state.get("gameState", "betting"),
             "updated_at": room.updated_at.isoformat() if room.updated_at else None,
         })
@@ -694,7 +696,7 @@ def _open_room(code):
         return None
     with SEAT_LOCK:
         if code not in ACTIVE_ROOMS:
-            table = Table.from_snapshot(record.state)
+            table = restore_table(record.state)
             _make_restored_table_safe(table)
             ACTIVE_ROOMS[code] = _new_room(code, table)
         return ACTIVE_ROOMS[code]
@@ -734,7 +736,7 @@ def on_create_room(me, data):
     settings = {**((record.settings if record else None) or {}), **overrides}
     is_solo = bool(data.get('solo', False))
 
-    table = Table(settings=settings, is_public=bool(data.get('is_public', False)),
+    table = make_table(settings, is_public=bool(data.get('is_public', False)),
                   is_solo=is_solo, host_name=me.name,
                   room_name=_text(data, 'room_name')[:40] or None)
     if not is_solo:

@@ -127,7 +127,7 @@ class Room:
             seat = t.seats[t.active_seat_numbers[t.current_seat_turn_idx] - 1]
             if expired or self._gone(seat.player.name, now):
                 # Running out of time is not a strategy choice: do not grade it.
-                t.execute_action(seat.player.name, "stand", grade=False)
+                t.execute_action(seat.player.name, t.default_action(), grade=False)
                 return True
             return False
 

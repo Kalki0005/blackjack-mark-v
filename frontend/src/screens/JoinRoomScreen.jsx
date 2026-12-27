@@ -100,7 +100,7 @@ export function JoinRoomScreen({ code, setCode, onJoin, onCreate, onBack }) {
                   </span>
                 </div>
                 <div className="text-[11px] text-white/45 mb-3">
-                  {r.host ? `Hosted by ${r.host} · ` : ''}{r.playerCount} player{r.playerCount === 1 ? '' : 's'}
+                  {r.variant === 'pontoon' && <b className="text-[#c9a227]">Pontoon · </b>}{r.host ? `Hosted by ${r.host} · ` : ''}{r.playerCount} player{r.playerCount === 1 ? '' : 's'}
                   {r.botCount > 0 ? ` · ${r.botCount} bot${r.botCount === 1 ? '' : 's'}` : ''} · {r.seatsTaken}/7 seats · {r.decks} decks
                 </div>
                 <button onClick={() => onJoin(r.id)} className="share-btn w-full">Take a Seat</button>
