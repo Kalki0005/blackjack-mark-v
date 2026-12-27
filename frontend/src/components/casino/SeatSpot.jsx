@@ -68,7 +68,7 @@ export function SeatSpot({ seat, isMe, activeHandIndex, isSelected, onSelect, se
                 <span className={`hand-badge ${badgeClass}`}>
                   {h.isBlackjack ? (h.note ? '21' : 'BJ') : h.total}
                 </span>
-                {h.note && <span className="hand-note">{h.note}</span>}
+                {(h.note || h.free > 0) && <span className="hand-note">{h.note || `Free $${h.free}`}</span>}
               </div>
             )
           })}

@@ -189,6 +189,7 @@ const FELT_TEXT = {
   classic: ['BLACKJACK PAYS 3 TO 2', 'Dealer must stand on 17 and must draw to 16'],
   spanish21: ['BLACKJACK PAYS 3 TO 2', 'Every player 21 wins at once · Double on any number of cards'],
   pontoon: ['PONTOON PAYS 3 TO 2', 'Every player 21 wins at once · Dealer draws on soft 17'],
+  freebet: ['BLACKJACK PAYS 3 TO 2', 'Free doubles on 9, 10, 11 · Free splits · Dealer 22 pushes'],
   british: ['PONTOON PAYS 2 TO 1', 'Five cards without going bust also pay 2 to 1', 'DEALER WINS TIES'],
 }
 

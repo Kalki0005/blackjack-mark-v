@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { LessonRules } from './LessonRules'
 import { PlayingCard } from './casino/PlayingCard'
 import { DEALER_KEYS, noTensChart, noTensMove } from '../lib/strategy'
 
@@ -213,20 +214,7 @@ function Lesson({ id, settings }) {
     <>
       <h2 className="lh-h2 font-display">{game.title}</h2>
       <p className="lh-lead">{game.lead} Played well, the house edge is <b className="text-white">{chart.houseEdgePct.toFixed(2)}%</b>{id === 'spanish21' && ' at your table settings'}.</p>
-      <div className="lh-card">
-        <div className="lh-kicker">What is different</div>
-        <div className="lh-rulelist">
-          {game.rules.map(([k, v, why]) => (
-            <div key={k} className="lh-ruleitem">
-              <div className="lh-ruleitem-head">
-                <span className="lh-scene-lbl">{k}</span>
-                <span className="text-white font-bold text-[13px] text-right">{v}</span>
-              </div>
-              <div className="lh-dim text-[12px] leading-relaxed">{why}</div>
-            </div>
-          ))}
-        </div>
-      </div>
+      <LessonRules rules={game.rules} />
       <div className="lh-card">
         <div className="lh-kicker">Bonus 21s</div>
         <p className="lh-p">Not after doubling. The 7-7-7 jackpot also needs an unsplit hand and a bet of at least {game.minSuper}.</p>

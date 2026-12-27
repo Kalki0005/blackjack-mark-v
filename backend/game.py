@@ -127,7 +127,8 @@ class Shoe:
 class Hand:
     def __init__(self, bet=0):
         self.cards = []
-        self.bet = bet
+        self.bet = bet           # the player's own chips on this hand
+        self.free = 0            # chips the house has put on it (Free Bet)
         self.from_split = False
         self.from_split_aces = False
         # Filled in at resolution so the table chips can show the result.
@@ -269,7 +270,7 @@ class Table:
         except (TypeError, ValueError):
             decks = 6
         return {
-            "variant": one_of("variant", "classic", "pontoon", "spanish21", "british"),
+            "variant": one_of("variant", "classic", "pontoon", "spanish21", "british", "freebet"),
             "numDecks": max(1, min(8, decks)),
             "dealerHitsSoft17": bool(settings.get("dealerHitsSoft17", False)),
             "peekOnTen": bool(settings.get("peekOnTen", False)),
@@ -789,8 +790,7 @@ class Table:
             self.skip_unplayable_hands()
 
         elif action == "double":
-            current_seat.player.deduct(current_hand.bet)
-            current_hand.bet *= 2
+            self._stake_double(current_seat, current_hand)
             current_hand.doubled = True
             current_hand.add(self.deal_card())
             self.log(f"S{current_seat.number} {self.DOUBLES} — {current_hand.total()}.")
@@ -799,9 +799,8 @@ class Table:
             self._after_double(current_seat, current_hand)
 
         elif action == "split":
-            current_seat.player.deduct(current_hand.bet)
             was_aces = current_hand.cards[0].rank == 'A' and self.SPLIT_ACES_ONE_CARD
-            new_hand = self.HAND(bet=current_hand.bet)
+            new_hand = self._stake_split(current_seat, current_hand)
             new_hand.from_split = True
             new_hand.from_split_aces = was_aces
             new_hand.add(current_hand.cards.pop())
@@ -815,6 +814,20 @@ class Table:
 
         else:
             self._special_action(action, current_seat, current_hand)
+
+    def _stake_double(self, seat, hand):
+        """Put the second bet on a hand."""
+        seat.player.deduct(hand.bet)
+        hand.bet *= 2
+
+    def _stake_split(self, seat, hand):
+        """The new hand of a split, with its bet on it."""
+        seat.player.deduct(hand.bet)
+        return self.HAND(bet=hand.bet)
+
+    def _free_plays(self, hand):
+        """Of the legal doubles and splits, the ones the house pays for."""
+        return set()
 
     def _after_double(self, seat, hand):
         self.advance_indices()
@@ -1066,6 +1079,7 @@ class Table:
                 seat_pending = pending.get(str(seat.number), [])
                 for i, h_data in enumerate(seat_data.get("hands", [])):
                     hand = cls.HAND(bet=h_data.get("bet", seat.bet))
+                    hand.free = h_data.get("free", 0)
                     hand.from_split = h_data.get("fromSplit", False)
                     hand.from_split_aces = h_data.get("fromSplitAces", False)
                     hand.outcome = h_data.get("outcome")
@@ -1112,10 +1126,12 @@ class Table:
                     "cards": [str(c) for c in h.cards],
                     "total": h.total(),
                     "bet": h.bet,
+                    "free": h.free,
                     "isBust": h.is_bust(),
                     "isBlackjack": h.is_blackjack(),
                     "canDouble": "double" in legal,
                     "canSplit": "split" in legal,
+                    "freePlays": sorted(self._free_plays(h) & legal),
                     "canHit": "hit" in legal,
                     "canStand": "stand" in legal,
                     "canSurrender": "surrender" in legal,

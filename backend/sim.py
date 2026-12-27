@@ -18,8 +18,8 @@ HOW TO RUN (from the repo root, with the project venv):
 
     "C:\\Users\\Sai Shetty\\OneDrive\\Desktop\\Blackjack\\Mark V\\venv\\Scripts\\python.exe" backend\\sim.py
 
-Other games: `backend\\sim.py pontoon`, `backend\\sim.py spanish21` or `backend\\sim.py british` (optionally
-with a round count). Their solver edges are 0.507%, 0.365% and 0.422%, before the super
+Other games: `backend\\sim.py pontoon`, `backend\\sim.py spanish21`, `backend\\sim.py british` or `backend\\sim.py freebet` (optionally
+with a round count). Their solver edges are 0.507%, 0.365%, 0.422% and 0.702%, before the super
 bonus; the bands are 0.2 points either side.
 
 Optional: `backend\\sim.py 3000000` overrides the round count (default 4,000,000,
@@ -52,7 +52,7 @@ BASELINE_SETTINGS = {
 EDGE_LOW = 0.003    # 0.3%
 EDGE_HIGH = 0.008   # 0.8%
 VARIANT_BANDS = {"pontoon": (0.003, 0.007), "spanish21": (0.0015, 0.0055),
-                 "british": (0.002, 0.006)}
+                 "british": (0.002, 0.006), "freebet": (0.005, 0.009)}
 
 
 def _decide(table, player, seat):

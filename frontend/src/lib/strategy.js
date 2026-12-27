@@ -1,7 +1,7 @@
 // Strategy for the Learning Hub, the move trainer and the post-game review.
 // The charts are GENERATED from the backend solver (backend/build_charts.py),
 // one per rule set, so what we teach always matches the table being played.
-import { CHARTS, NO_TENS_CHARTS } from './strategyCharts.js'
+import { CHARTS, NO_TENS_CHARTS, FREE_BET_CHARTS } from './strategyCharts.js'
 import { variantInfo } from './variants.js'
 
 // Dealer value (A = 11).
@@ -23,6 +23,10 @@ export const chartMove = (chart, kind, row, dealerVal) => MOVES[chart[kind][row]
 /** The chart for Pontoon or Spanish 21. Pontoon's rules are fixed; Spanish 21 follows the settings. */
 export const noTensChart = (variant, settings = {}) => NO_TENS_CHARTS[variant === 'pontoon' ? 'pontoon'
   : `spanish21-${settings.numDecks === 8 ? 8 : 6}-${settings.dealerHitsSoft17 ? 'H17' : 'S17'}`]
+
+/** The two Free Bet charts for these settings: { houseEdgePct, real, free }. */
+export const freeBetChart = (settings = {}) =>
+  FREE_BET_CHARTS[`${settings.numDecks === 8 ? 8 : 6}-${settings.dealerHitsSoft17 ? 'H17' : 'S17'}`]
 
 /**
  * One cell of such a chart, for a hand of `cards` cards: { code, move, from },
@@ -160,7 +164,25 @@ function explainBritish(m) {
   return `${Hand} with ${n} cards should keep drawing: ${trick}, and the dealer wins every tie.`
 }
 
+/** Free Bet: what matters is who pays for the play, and that a dealer 22 is a push. */
+function explainFreeBet(m) {
+  const { player_total: t, user_action: you, recommended_action: best } = m
+  const up = upcardLabel(m.dealer_upcard)
+  const hand = `${m.is_soft ? 'soft' : 'hard'} ${t}`
+  const Hand = hand[0].toUpperCase() + hand.slice(1)
+  const isFree = (play) => !!m.free_plays?.includes(play.toLowerCase())
+  if (best === 'SPLIT' && isFree(best)) return `This split is free: the house bets on the second hand. If it wins you are paid, and if it loses it costs you nothing.`
+  if (best === 'DOUBLE' && isFree(best)) return `The house pays for this double. A win on ${t} pays twice, and a loss still costs only your first bet, so it is always worth taking.`
+  if (best === 'DOUBLE') return `${Hand} is a favourite against ${up}, strong enough to double with your own money.`
+  if (you === 'DOUBLE' && !isFree(you)) return `Only hard 9, 10 and 11 double for free. ${Hand} against ${up} isn't strong enough to pay for a second bet yourself.`
+  if (you === 'SPLIT') return isFree(you) ? `The split was free, but ${hand} against ${up} is worth more as one hand.` : `Tens are the one pair the house won't split for free, and 20 is too good to break up.`
+  if (m.free_hand && best === 'HIT') return `This hand was on a free bet. Losing it costs nothing, so only wins count, and ${hand} doesn't win often enough against ${up}. Draw.`
+  if (best === 'HIT') return `Standing on ${hand} needs the dealer to bust, and a dealer 22 is only a push here. That makes hitting better than at ordinary blackjack.`
+  return `${Hand} does better standing against ${up}. ${m.free_hand ? 'Even on a free bet, busting throws away a hand that could win.' : 'Another card is more likely to hurt it than help.'}`
+}
+
 export function explainMistake(m) {
+  if (m.variant === 'freebet') return explainFreeBet(m)
   if (m.variant === 'british') return explainBritish(m)
   if (variantInfo(m.variant).noTens) return explainNoTens(m)
   const t = m.player_total

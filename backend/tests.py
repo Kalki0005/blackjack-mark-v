@@ -2295,6 +2295,140 @@ class TestBritishPontoon(unittest.TestCase):
             app._run_bots(t)
 
 
+# =====================================================================
+# Free Bet Blackjack (FREE_BET.md)
+# =====================================================================
+
+class TestFreeBet(unittest.TestCase):
+
+    def play(self, player, dealer, rest, *actions, balance=100000, settings=None):
+        card = lambda s: Card(s[:-1], s[-1])
+        t = make_table({"variant": "freebet", **(settings or {})})
+        t.add_player("P", [1], 100, 0, 0, current_balance=balance)
+        seq = [player[0], dealer[0], player[1], dealer[1], *rest]
+        t.shoe.cards = [card(c) for c in seq] + Shoe(6, t.RANKS).cards
+        t.shoe.cut_card_position = -10 ** 9
+        t.deal_initial()
+        seat = t.seats[0]
+        for a in actions:
+            self.assertIn(a, t._legal_actions(seat, seat.hands[t.current_hand_idx]))
+            t.execute_action("P", a)
+        return t, seat, seat.player.balance - balance
+
+    def test_free_double_win_loss_and_push(self):
+        for dealer, net in (("8♣", 200), ("K♣", -100), ("9♣", 0)):
+            hand_total = {"8♣": "8♠", "K♣": "8♠", "9♣": "8♠"}[dealer]     # 11 + 8 = 19
+            _, seat, got = self.play(("6♠", "5♥"), ("K♦", dealer), [hand_total], "double")
+            self.assertEqual((got, seat.hands[0].bet, seat.hands[0].free), (net, 100, 100))
+
+    def test_only_hard_9_to_11_doubles_free(self):
+        t, seat, _ = self.play(("5♠", "4♥"), ("K♦", "9♣"), [])
+        self.assertEqual(t.to_json()["seats"][0]["hands"][0]["freePlays"], ["double"])
+        t, seat, _ = self.play(("A♠", "6♥"), ("5♦", "9♣"), ["3♣", "6♦"], "double")
+        self.assertEqual((seat.hands[0].bet, seat.hands[0].free), (200, 0))
+        t, seat, _ = self.play(("4♠", "4♥"), ("5♦", "9♣"), [])
+        self.assertEqual(t._free_plays(seat.hands[0]), {"split"})
+
+    def test_free_split_costs_nothing(self):
+        # 18 and 18 against 19, then against 17.
+        for hole, net in (("9♣", -100), ("7♣", 200)):
+            _, seat, got = self.play(("8♠", "8♥"), ("K♦", hole), ["K♠", "K♥"],
+                                     "split", "stand", "stand")
+            self.assertEqual((got, [(h.bet, h.free) for h in seat.hands]), (net, [(100, 0), (0, 100)]))
+
+    def test_free_double_on_a_free_hand(self):
+        _, seat, net = self.play(("8♠", "8♥"), ("K♦", "7♣"), ["K♠", "3♥", "K♣"],
+                                 "split", "stand", "double")
+        self.assertEqual((net, seat.hands[1].bet, seat.hands[1].free), (300, 0, 200))
+
+    def test_paid_double_on_a_free_hand(self):
+        _, seat, net = self.play(("6♠", "6♥"), ("5♦", "K♣"), ["K♠", "A♥", "4♣", "2♦"],
+                                 "split", "stand", "double")
+        self.assertEqual((seat.hands[1].bet, seat.hands[1].free), (100, 100))
+        self.assertEqual(net, -100 + 200)              # 16 loses to 17; soft 21 wins both chips
+
+    def test_free_plays_need_no_chips_but_paid_ones_do(self):
+        t, seat, _ = self.play(("6♠", "5♥"), ("K♦", "9♣"), [], balance=100)
+        self.assertIn("double", t._legal_actions(seat, seat.hands[0]))
+        t, seat, _ = self.play(("8♠", "8♥"), ("K♦", "9♣"), ["K♠", "A♥"], "split", "stand", balance=100)
+        self.assertNotIn("double", t._legal_actions(seat, seat.hands[1]))
+        t, seat, _ = self.play(("K♠", "Q♥"), ("5♦", "9♣"), [], balance=100)
+        self.assertNotIn("split", t._legal_actions(seat, seat.hands[0]))
+
+    def test_tens_split_with_the_players_money(self):
+        _, seat, _ = self.play(("K♠", "Q♥"), ("5♦", "9♣"), ["9♠", "8♥"], "split")
+        self.assertEqual([(h.bet, h.free) for h in seat.hands], [(100, 0), (100, 0)])
+
+    def test_dealer_22_pushes_but_blackjack_and_busts_do_not_change(self):
+        _, seat, net = self.play(("K♠", "Q♥"), ("K♦", "6♣"), ["6♠"], "stand")
+        self.assertEqual((net, seat.hands[0].outcome, seat.hands[0].note), (0, "push", "Dealer 22 pushes"))
+        _, _, net = self.play(("K♠", "Q♥"), ("K♦", "6♣"), ["7♠"], "stand")
+        self.assertEqual(net, 100)                     # 23 is an ordinary bust
+        _, _, net = self.play(("K♠", "6♥"), ("K♦", "6♣"), ["9♠"], "hit")
+        self.assertEqual(net, -100)
+        _, _, net = self.play(("A♠", "K♥"), ("K♦", "6♣"), ["6♠"])
+        self.assertEqual(net, 150)
+
+    def test_split_aces_one_card_but_may_split_again(self):
+        t, seat, _ = self.play(("A♠", "A♥"), ("K♦", "9♣"), ["A♣", "5♣"], "split")
+        self.assertEqual(t._legal_actions(seat, seat.hands[0]), {"stand", "split"})
+        t.execute_action("P", "split")
+        self.assertEqual([h.bet for h in seat.hands], [100, 0, 0])
+        self.assertEqual([h.free for h in seat.hands], [0, 100, 100])
+
+    def test_dealer_checks_under_a_ten(self):
+        t, _, net = self.play(("8♠", "8♥"), ("K♦", "A♣"), [])
+        self.assertEqual((t.game_state, net), ("game_over", -100))
+
+    def test_review_knows_the_hand_was_free(self):
+        t, _, _ = self.play(("8♠", "8♥"), ("7♦", "K♣"), ["K♠", "9♥"], "split", "stand", "stand")
+        m, = t.round_mistakes                          # a free 17 hits against a 7
+        self.assertEqual((m["recommended_action"], m["free_hand"], m["cards"]), ("HIT", True, ["8♥", "9♥"]))
+        t, _, _ = self.play(("6♠", "5♥"), ("7♦", "K♣"), ["9♥"], "hit", "stand")
+        m = t.round_mistakes[0]
+        self.assertEqual((m["recommended_action"], m["free_hand"], m["free_plays"]), ("DOUBLE", False, ["double"]))
+
+    def test_snapshot_round_trip(self):
+        t, _, _ = self.play(("8♠", "8♥"), ("K♦", "7♣"), ["K♠", "3♥"], "split", "stand")
+        r = restore_table(json.loads(json.dumps(t.to_snapshot())))
+        self.assertEqual(r.to_snapshot(), t.to_snapshot())
+        self.assertEqual(r.seats[0].hands[1].free, 100)
+
+    def test_money_invariant_over_many_rounds(self):
+        from sim import run_sim
+        result = run_sim(rounds=1500, seed=5, settings={"variant": "freebet"})
+        self.assertTrue(result["invariant_ok"], result)
+
+    def test_bots_play(self):
+        app = _import_app()
+        t = make_table({"variant": "freebet"})
+        app._seed_bots(t, 3)
+        for _ in range(15):
+            t.deal_initial()
+            app._run_bots(t)
+            self.assertEqual(t.game_state, "game_over")
+            t.reset_round()
+            app._run_bots(t)
+
+
+class TestFreeBetSolver(unittest.TestCase):
+
+    def test_stored_chart_matches_the_solver(self):
+        import build_charts
+        with open(build_charts.FREE_BET_PATH, encoding="utf-8") as f:
+            stored = json.load(f)
+        self.assertEqual({"6-H17": stored["6-H17"]}, build_charts.free_bet_charts(games=("6-H17",)))
+        with open(build_charts.JS_PATH, encoding="utf-8") as f:
+            self.assertIn(f"export const FREE_BET_CHARTS = {json.dumps(stored, indent=1)}\n", f.read())
+
+    def test_edges_are_close_to_the_published_figures(self):
+        from free_bet import CHARTS
+        # Wizard of Odds: 1.04%, and 0.31 points less when the dealer stands on soft 17.
+        self.assertAlmostEqual(CHARTS["6-H17"]["houseEdgePct"], 1.04, delta=0.04)
+        self.assertAlmostEqual(CHARTS["6-H17"]["houseEdgePct"] - CHARTS["6-S17"]["houseEdgePct"],
+                               0.31, delta=0.01)
+
+
 class TestNoTensCharts(unittest.TestCase):
 
     def test_stored_charts_match_the_solver(self):

@@ -94,7 +94,7 @@ export function TableStage({ view, theme, shoeSize, username, bets, queued, deal
                   <span className="text-white/70">{dealer.cards[0] === HIDDEN_CARD ? 'Hidden' : dealer.cards[0]}</span>
                 ) : (
                   <span className={dealer.total > 21 ? 'text-red-400' : 'text-white'}>
-                    {dealer.total > 21 ? `Bust ${dealer.total}` : dealer.total}
+                    {dealer.total === 22 && variant.id === 'freebet' ? '22 pushes' : dealer.total > 21 ? `Bust ${dealer.total}` : dealer.total}
                   </span>
                 )}
               </div>
