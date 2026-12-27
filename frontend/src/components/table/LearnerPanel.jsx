@@ -19,11 +19,11 @@ export function LearnerPanel({ settings, counting, learner, logs }) {
           <div className="hud-r-title">Optimal Play</div>
           <div className="hud-r-suggestion">{learner.suggestion}</div>
           <div className="hud-r-reason">{learner.reasoning}</div>
-          {settings.showBustProb !== false && (
+          {settings.showBustProb !== false && learner.bustIfHit != null && (
             <div className="hud-line"><span className="hud-lbl">Bust if hit</span><span className="hud-val text-red-300">{learner.bustIfHit}%</span></div>
           )}
-          {settings.showWinProb !== false && (
-            <div className="hud-line"><span className="hud-lbl">Win if stand</span><span className="hud-val text-emerald-300">{learner.winIfStand?.win}%</span></div>
+          {settings.showWinProb !== false && learner.winIfStand && (
+            <div className="hud-line"><span className="hud-lbl">Win if stand</span><span className="hud-val text-emerald-300">{learner.winIfStand.win}%</span></div>
           )}
           {learner.optimalPlay && (
             <div className="hud-line"><span className="hud-lbl">Optimal W/L/P</span>

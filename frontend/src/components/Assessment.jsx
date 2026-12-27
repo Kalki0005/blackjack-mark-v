@@ -24,7 +24,7 @@ function AccuracyRing({ pct }) {
   )
 }
 
-const ACTION_COLOR = { HIT: '#5be39a', STAND: '#ff8585', DOUBLE: '#f5b042', SPLIT: '#7fb2ff' }
+const ACTION_COLOR = { HIT: '#5be39a', STAND: '#ff8585', DOUBLE: '#f5b042', SPLIT: '#7fb2ff', RESCUE: '#e8d48b', SURRENDER: '#cbd5e1' }
 
 const fmtEv = (ev) => `${ev >= 0 ? '+' : '−'}${Math.abs(ev * 100).toFixed(1)}%`
 
@@ -38,7 +38,7 @@ export function MistakeCard({ m, index }) {
       <button className="assess-mistake-head" onClick={() => setOpen(o => !o)}>
         <span className="assess-sev-icon" style={{ color: sev.color, borderColor: sev.border }}>{sev.icon}</span>
         <span className="assess-mistake-title">
-          {m.is_soft ? 'Soft' : m.is_pair ? 'Pair —' : 'Hard'} {m.is_pair && m.cards ? `${m.cards.map(c => c.slice(0, -1)).join(' & ')}` : m.player_total}
+          {m.is_soft ? 'Soft' : m.is_pair ? 'Pair —' : 'Hard'} {m.is_pair && m.cards?.length === 2 ? `${m.cards.map(c => c.slice(0, -1)).join(' & ')}` : m.player_total}
           <span className="assess-vs"> vs dealer {upcardLabel(m.dealer_upcard)}</span>
         </span>
         <span className="assess-sev-label" style={{ color: sev.color }}>{sev.label}</span>

@@ -9,11 +9,12 @@ export function ResultPopup({ result, delayMs }) {
         {result.kind === 'win' && (
           <div className="result-amount">${result.amount.toLocaleString()}</div>
         )}
+        {result.detail && <div className="result-detail">{result.detail}</div>}
         {result.kind === 'push' && result.amount > 0 && (
           <div className="result-amount result-amount--push">${result.amount.toLocaleString()} returned</div>
         )}
         {result.kind === 'loss' && (
-          <div className="result-amount result-amount--loss">Better luck next hand</div>
+          <div className="result-amount result-amount--loss">{result.amount > 0 ? `$${result.amount.toLocaleString()} returned` : 'Better luck next hand'}</div>
         )}
       </div>
     </div>

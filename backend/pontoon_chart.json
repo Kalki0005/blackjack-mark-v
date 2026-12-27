@@ -1,0 +1,57 @@
+{
+ "houseEdgePct": 0.507,
+ "rescueUpTo": [
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  16,
+  16,
+  16,
+  17
+ ],
+ "pairs": {
+  "A": "PPPPPPPPPH",
+  "2": "PPPPPPPHHH",
+  "3": "PPPPPPPHHH",
+  "4": "HHHHPHHHHH",
+  "5": "DDDDDDDHHH",
+  "6": "HHPPPHHHHH",
+  "7": "PPPPPPHHHH",
+  "8": "PPPPPPPPPH",
+  "9": "SPPPPSPPSS",
+  "10": "SSSSSSSSSS"
+ },
+ "soft": {
+  "12": "HHHHHHHHHH",
+  "13": "HHHHHHHHHH",
+  "14": "HHHHHHHHHH",
+  "15": "HHHHHHHHHH",
+  "16": "HHHHHHHHHH",
+  "17": "HHHHHHHHHH",
+  "18": "4444464HHH",
+  "19": "SSSSSSSS55",
+  "20": "SSSSSSSSSS"
+ },
+ "hard": {
+  "4": "HHHHHHHHHH",
+  "5": "HHHHHHHHHH",
+  "6": "HHHHHHHHHH",
+  "7": "HHHHHHHHHH",
+  "8": "HHHHHHHHHH",
+  "9": "HHHHDHHHHH",
+  "10": "DDDDDDDHHH",
+  "11": "DDDDDDDDDD",
+  "12": "HHHHHHHHHH",
+  "13": "HHHHHHHHHH",
+  "14": "HH455HHHHH",
+  "15": "45666HHHHH",
+  "16": "566SSHHHHH",
+  "17": "SSSSSS666H",
+  "18": "SSSSSSSSSS",
+  "19": "SSSSSSSSSS",
+  "20": "SSSSSSSSSS"
+ }
+}

@@ -1,6 +1,6 @@
 import { CasinoChip } from '../casino/CasinoChip'
 
-export function ChipPicker({ bets, onAddChip, onUndoChip, onLock, onClose }) {
+export function ChipPicker({ bets, sideBets = true, onAddChip, onUndoChip, onLock, onClose }) {
   return (
     <div className="table-modal-backdrop" onClick={onClose}>
       <div className="table-modal" onClick={e => e.stopPropagation()}>
@@ -11,12 +11,12 @@ export function ChipPicker({ bets, onAddChip, onUndoChip, onLock, onClose }) {
           </div>
           <button onClick={onClose} className="text-white/50 hover:text-white text-xl leading-none">x</button>
         </div>
-        <div className="grid grid-cols-3 gap-2 mb-4">
+        <div className={`grid ${sideBets ? 'grid-cols-3' : 'grid-cols-1'} gap-2 mb-4`}>
           {[
             { id: 'main', label: 'Main', val: bets.main },
             { id: 'pp', label: 'Pairs', val: bets.pp },
             { id: 't3', label: '21+3', val: bets.t3 },
-          ].map(b => (
+          ].filter(b => sideBets || b.id === 'main').map(b => (
             <button key={b.id} onClick={() => bets.setActiveTab(b.id)}
               className={`py-3 rounded-lg border ${bets.activeTab === b.id ? 'border-[#c9a227] bg-[#c9a227]/15' : 'border-white/10'}`}>
               <div className="text-[9px] uppercase tracking-widest text-white/40">{b.label}</div>

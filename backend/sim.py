@@ -18,6 +18,9 @@ HOW TO RUN (from the repo root, with the project venv):
 
     "C:\\Users\\Sai Shetty\\OneDrive\\Desktop\\Blackjack\\Mark V\\venv\\Scripts\\python.exe" backend\\sim.py
 
+Asian Pontoon: `backend\\sim.py pontoon` (optionally with a round count). Its
+solver edge is 0.507%, before the super bonus; the band is 0.3%-0.7%.
+
 Optional: `backend\\sim.py 3000000` overrides the round count (default 4,000,000,
 ~35s). The std-error of the measured edge is ~1.15/sqrt(N): ~0.115% at 1M rounds,
 so keep N >= 4M or the 0.3%-0.8% band can be tripped by noise alone. Runs are
@@ -36,7 +39,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from game import Table
+from pontoon import make_table
 
 # Verified-game ruleset for the house-edge baseline (engine defaults).
 BASELINE_SETTINGS = {
@@ -76,7 +79,7 @@ def run_sim(rounds=4000000, bet=100, seed=42, settings=None, verbose=False):
     1 would round the 3:2 payout down and distort the measured edge).
     """
     random.seed(seed)
-    table = Table(settings=settings if settings is not None else BASELINE_SETTINGS)
+    table = make_table(settings if settings is not None else BASELINE_SETTINGS)
     table.add_player("Sim", [1], bet, 0, 0, current_balance=10 ** 12)
     player = table.get_unique_players()[0]
 
@@ -156,13 +159,16 @@ def run_parallel(rounds, seed=42, settings=None, workers=WORKERS):
 
 
 def main():
-    rounds = 4000000
-    if len(sys.argv) > 1:
-        rounds = int(sys.argv[1])
+    args = sys.argv[1:]
+    pontoon = "pontoon" in args
+    rounds = next((int(a) for a in args if a.isdigit()), 4000000)
+    settings, low, high = ({"variant": "pontoon"}, 0.003, 0.007) if pontoon else \
+        (None, EDGE_LOW, EDGE_HIGH)
 
     print(f"Running basic-strategy simulation: {rounds:,} rounds "
-          f"(6-deck, stand soft-17, DAS, no-peek-on-10)...")
-    result = run_parallel(rounds)
+          + ("(Asian Pontoon)..." if pontoon else
+             "(6-deck, stand soft-17, DAS, no-peek-on-10)..."))
+    result = run_parallel(rounds, settings=settings)
 
     print("-" * 60)
     print(f"  rounds          : {result['rounds']:,}")
@@ -176,10 +182,10 @@ def main():
     if not result["invariant_ok"]:
         ok = False
         print(f"FAIL: money invariant violated: {result['first_violation']}")
-    if not (EDGE_LOW <= result["house_edge"] <= EDGE_HIGH):
+    if not (low <= result["house_edge"] <= high):
         ok = False
         print(f"FAIL: house edge {result['house_edge_pct']:.4f}% outside "
-              f"[{EDGE_LOW*100:.1f}%, {EDGE_HIGH*100:.1f}%]")
+              f"[{low*100:.1f}%, {high*100:.1f}%]")
 
     if ok:
         print("PASS: money invariant holds and house edge is in the expected band.")

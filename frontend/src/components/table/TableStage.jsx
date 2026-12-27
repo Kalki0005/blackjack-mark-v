@@ -4,10 +4,11 @@ import { CardRow } from '../casino/PlayingCard'
 import { SeatSpot } from '../casino/SeatSpot'
 import { Table2D, SEAT_ANCHORS, DEALER_CARD_ANCHOR, SHOE_ANCHOR } from '../casino/Table2D'
 import { sumChips } from '../../hooks/useBets'
+import { seatStake } from '../../lib/tableView'
 
 /** The felt, the seats with their cards and chips, and the dealer's hand. */
-export function TableStage({ view, theme, numDecks, username, bets, queued, dealStep, onToggleSeat, onQuickAction }) {
-  const { seats, dealer, gameState, activeHandIndex, counting, activeSeatNumbers, botNames, iSatDown, hideDealer } = view
+export function TableStage({ view, theme, shoeSize, username, bets, queued, dealStep, onToggleSeat, onQuickAction }) {
+  const { seats, dealer, gameState, activeHandIndex, counting, activeSeatNumbers, botNames, iSatDown, hideDealer, pontoon, dealerDealt } = view
 
   // Keep table overlays (chips/cards/zones) glued to the printed felt at every
   // window size: expose the stage's scale vs its 1600px design width as a CSS
@@ -25,9 +26,9 @@ export function TableStage({ view, theme, numDecks, username, bets, queued, deal
   return (
     <div className="table-stage">
       <div className="table-stage-inner" ref={stageRef}>
-        <Table2D theme={theme} className="table-svg"
-          shoeFill={Math.max(0.06, (counting.remainingCards || 312) / ((numDecks || 6) * 52))}
-          discardFill={Math.min(1, 1 - (counting.remainingCards || 312) / ((numDecks || 6) * 52))} />
+        <Table2D theme={theme} variant={pontoon ? 'pontoon' : 'classic'} className="table-svg"
+          shoeFill={Math.max(0.06, (counting.remainingCards || shoeSize) / shoeSize)}
+          discardFill={Math.min(1, 1 - (counting.remainingCards || shoeSize) / shoeSize)} />
         {SEAT_ANCHORS.map(anchor => {
           const num = anchor.seat
           const seat = seats.find(s => s.number === num) || { number: num, isOccupied: false, hands: [], bet: 0, ppBet: 0, t3Bet: 0, isActiveTurn: false }
@@ -36,7 +37,7 @@ export function TableStage({ view, theme, numDecks, username, bets, queued, deal
           const seatResolved = (seat.hands?.length || 0) > 0 && seat.hands.every(h => h.outcome != null)
           // Only show the physical chip trail while it matches the live bet
           // (doubles/splits/rejoins fall back to a clean decomposition).
-          const liveBet = seat.hands?.length ? seat.hands.reduce((s, h) => s + (h.bet || 0), 0) : seat.bet
+          const liveBet = seatStake(seat)
           const trailOk = seatIsMine && sumChips(bets.chips.main) === liveBet
           // vector from this seat back to the shoe — cards fly in along it
           const ddx = `${(SHOE_ANCHOR.xPct - anchor.xPct).toFixed(1)}vw`
@@ -87,7 +88,7 @@ export function TableStage({ view, theme, numDecks, username, bets, queued, deal
           {dealer.cards?.length > 0 && (
             <>
               <CardRow cards={dealer.cards} hideSecond={hideDealer} size="md" dealAnim
-                isDealer dealCount={activeSeatNumbers.length} dealStep={dealStep} />
+                isDealer dealt={dealerDealt} dealCount={activeSeatNumbers.length} dealStep={dealStep} />
               <div className="dealer-total-badge">
                 {hideDealer ? (
                   <span className="text-white/70">{dealer.cards[0]}</span>

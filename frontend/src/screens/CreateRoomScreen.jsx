@@ -6,6 +6,8 @@ const roomLink = (code) => `${window.location.origin}/?room=${code}`
 /** Set up a shareable table, then hand out its code. Starts from the account's settings. */
 export function CreateRoomScreen({ settings, visibility, setVisibility, createdRoom, onCreate, onEnterTable, onBack }) {
   const [name, setName] = useState('')
+  const [variant, setVariant] = useState('classic')
+  const pontoon = variant === 'pontoon'
   const [theme, setTheme] = useState(settings.tableTheme || 'green')
   const [decks, setDecks] = useState(settings.numDecks || 6)
   const [hitsSoft17, setHitsSoft17] = useState(!!settings.dealerHitsSoft17)
@@ -14,7 +16,7 @@ export function CreateRoomScreen({ settings, visibility, setVisibility, createdR
   const { toast, copyText } = useToast()
 
   const create = () => onCreate({
-    settings: { ...settings, tableTheme: theme, numDecks: decks, dealerHitsSoft17: hitsSoft17, peekOnTen: peekTen },
+    settings: { ...settings, variant, tableTheme: theme, numDecks: decks, dealerHitsSoft17: hitsSoft17, peekOnTen: peekTen },
     isPublic: visibility === 'public',
     name,
     bots,
@@ -44,6 +46,22 @@ export function CreateRoomScreen({ settings, visibility, setVisibility, createdR
 
         {!createdRoom ? (
           <>
+            <div className="lh-card">
+              <div className="lh-kicker">Game</div>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { id: 'classic', label: 'Blackjack', desc: 'The classic game, with the rules you set below.' },
+                  { id: 'pontoon', label: 'Pontoon', desc: 'Genting rules: no 10s, every 21 wins, bonus 21s. No side bets.' },
+                ].map(v => (
+                  <button key={v.id} onClick={() => setVariant(v.id)} aria-pressed={variant === v.id}
+                    className={`py-3.5 px-4 rounded-xl border text-left transition-all ${variant === v.id ? 'border-[#c9a227] bg-[#c9a227]/12' : 'border-white/10 hover:border-white/25'}`}>
+                    <div className="text-white font-bold text-sm">{v.label}</div>
+                    <div className="text-[11px] text-white/40 mt-0.5 leading-snug">{v.desc}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="lh-card">
               <div className="lh-kicker">Visibility</div>
               <div className="grid grid-cols-2 gap-2 mb-4">
@@ -79,7 +97,10 @@ export function CreateRoomScreen({ settings, visibility, setVisibility, createdR
                   ))}
                 </div>
               </div>
-              <div className="pg-row">
+              {pontoon && (
+                <p className="lh-dim text-[11.5px] mt-3">Pontoon always uses 8 decks without 10s, and the dealer hits soft 17.</p>
+              )}
+              {!pontoon && <><div className="pg-row">
                 <div className="pg-row-text">
                   <div className="text-white font-bold text-[13.5px]">Decks in the shoe</div>
                   <div className="lh-dim text-[11.5px] mt-0.5">Fewer decks favour the players (and the counters).</div>
@@ -108,7 +129,7 @@ export function CreateRoomScreen({ settings, visibility, setVisibility, createdR
                 <button onClick={() => setPeekTen(v => !v)} className={`pg-toggle ${peekTen ? 'pg-toggle--on' : ''}`} role="switch" aria-checked={peekTen} aria-label="Dealer checks for blackjack under a 10">
                   <span className="pg-toggle-knob" />
                 </button>
-              </div>
+              </div></>}
             </div>
 
             <div className="lh-card">

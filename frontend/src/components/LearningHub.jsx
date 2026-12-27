@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { PlayingCard } from './casino/PlayingCard'
+import { PontoonSection } from './PontoonLesson'
 import {
   DEALER_KEYS, chartFor, chartMove, bestMove, DEALER_BUST_PCT,
 } from '../lib/strategy'
@@ -827,6 +828,7 @@ const SECTIONS = [
   { id: 'options', label: 'Player Options', sub: 'Hit · Stand · Double · Split', icon: '⚔', el: OptionsSection },
   { id: 'sidebets', label: 'Side Bets', sub: 'Perfect Pairs · 21+3', icon: '◈', el: SideBetsSection },
   { id: 'strategy', label: 'Basic Strategy', sub: 'The chart · trainer', icon: '▤', el: StrategySection },
+  { id: 'pontoon', label: 'Asian Pontoon', sub: 'No 10s · rules · chart · trainer', icon: '♦', el: PontoonSection },
   { id: 'counting', label: 'Card Counting', sub: 'The Hi-Lo course', icon: '𝚺', el: CountingSection },
   { id: 'rules', label: 'House Rules', sub: 'How this table plays', icon: '§', el: RulesSection },
 ]

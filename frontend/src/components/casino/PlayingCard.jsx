@@ -110,18 +110,18 @@ export function PlayingCard({ cardStr, size = 'md', hidden = false, dealAnim = f
 // Round-robin deal timing: the initial two cards of every hand animate in the
 // real casino order (seat 1, seat 2, …, dealer — then the second round), driven
 // by dealOrder (this hand's position in the rotation) and dealCount (number of
-// active seats). Cards drawn later (hits) fly immediately; extra DEALER cards
+// active seats). `dealt` is how many cards this hand gets in the deal. Cards drawn later (hits) fly immediately; extra DEALER cards
 // (the reveal draw-out) play one by one.
 export function CardRow({
   cards, hideSecond = false, size = 'md', dealAnim = false,
-  dealOrder = 0, dealCount = 0, isDealer = false, dealStep = 0.16,
+  dealOrder = 0, dealCount = 0, isDealer = false, dealStep = 0.16, dealt = 2,
 }) {
   const delayFor = (i) => {
-    if (dealCount > 0 && i < 2) {
+    if (dealCount > 0 && i < dealt) {
       const slot = i * (dealCount + 1) + (isDealer ? dealCount : dealOrder)
       return slot * dealStep
     }
-    if (isDealer && i >= 2) return 0.2 + (i - 2) * 0.45
+    if (isDealer && i >= dealt) return 0.2 + (i - dealt) * 0.45
     return i < 2 ? i * 0.08 : 0.03
   }
   return (
