@@ -50,9 +50,9 @@ for whatever rules you are playing, and a chess.com-style post-game review.
   included in "optimal").
 
 ### Phase 3 — Safe to put online  *(both streams)*
-> **Server side built on `claude/sessions-safety`**, awaiting merge: sessions, turn clock,
+> **Server side built and merged:** sessions, turn clock,
 > disconnects, private views, locking, validation, rate limits, CORS, debugger off.
-> **Still to do:** delete the dead files and unused assets, split `App.jsx`, and a production
+> **Still to do:** delete the unused components and `blackjack_table.glb`, split `App.jsx`, and a production
 > server (belongs with deployment, Phase 4).
 
 - **Real sessions** (server-issued token; socket events and REST writes use the session,

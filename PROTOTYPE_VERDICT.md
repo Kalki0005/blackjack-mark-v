@@ -201,6 +201,10 @@ Effort is for one developer working with an AI assistant, starting from this bra
 
 ## 6. Follow-ups outside this task
 
+> Update: the unused files below, and `dealer.blend`, have been deleted, except
+> `blackjack_table.glb`. All of them, including the blend source, can be restored from
+> commit `8694b5c`.
+
 - **Remove the unused GLBs from `frontend/public/`** (`blackjack_table.glb`,
   `gameready_casino_scene.glb`, `playing_cards.glb`, `man_in_suit.glb`, the 8 MB PNGs in
   `art/`): they add 180 MB to every build, and two carry licences that do not allow
