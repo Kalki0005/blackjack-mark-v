@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
-
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000'
+import { apiFetch } from '../lib/api'
 
 const DEFAULT_SETTINGS = {
   numDecks: 6,
@@ -55,7 +54,7 @@ export function EngineSettings({ userProfile, onBack }) {
 
   useEffect(() => {
     let cancelled = false
-    fetch(`${API_BASE}/api/settings/${userProfile.username}`)
+    apiFetch('/api/me/settings')
       .then(r => r.ok ? r.json() : null)
       .then(data => {
         if (data && !cancelled) {
@@ -73,11 +72,7 @@ export function EngineSettings({ userProfile, onBack }) {
     localStorage.setItem('bj_settings', JSON.stringify(next))
     setSaveState('saving')
     try {
-      const res = await fetch(`${API_BASE}/api/settings/${userProfile.username}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(next),
-      })
+      const res = await apiFetch('/api/me/settings', { method: 'PUT', body: next })
       if (!res.ok) throw new Error('save failed')
       const saved = await res.json()
       setSettings(saved)

@@ -36,7 +36,7 @@ for whatever rules you are playing, and a chess.com-style post-game review.
 - Fold the useful probes from `review_harness/` into the test suite.
 
 ### Phase 2 — Strategy solver  *(Engine stream; the core of the learning claim)*
-> **Built on `claude/strategy-solver`**, awaiting merge, with the peek-on-10 toggle. Surrender,
+> **Done** (merged Dec 2026), with the peek-on-10 toggle. Surrender,
 > resplit aces and other BJ payouts are in the solver but not yet playable at the table.
 
 - Replace the hand-typed tables with a **computed, rule-aware solver** (EV by dynamic
@@ -50,6 +50,11 @@ for whatever rules you are playing, and a chess.com-style post-game review.
   included in "optimal").
 
 ### Phase 3 — Safe to put online  *(both streams)*
+> **Server side built on `claude/sessions-safety`**, awaiting merge: sessions, turn clock,
+> disconnects, private views, locking, validation, rate limits, CORS, debugger off.
+> **Still to do:** delete the dead files and unused assets, split `App.jsx`, and a production
+> server (belongs with deployment, Phase 4).
+
 - **Real sessions** (server-issued token; socket events and REST writes use the session,
   never a client-supplied username).
 - **Server-side turn clock** + disconnect handling (a closed tab can't hang a table).

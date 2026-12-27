@@ -238,22 +238,32 @@ class Table:
         self.running_count = 0
         self.player_stats = {}
         self.round_mistakes = []
+        self.opening_balances = {}  # balances just before this round's bets
         self.bot_names = []  # names of computer players seated at this table
 
     @staticmethod
     def _normalize_settings(settings=None):
-        settings = settings or {}
+        settings = settings if isinstance(settings, dict) else {}
+
+        def one_of(key, default, *others):
+            value = settings.get(key, default)
+            return value if value in (default,) + others else default
+
+        try:
+            decks = int(settings.get("numDecks", 6) or 6)
+        except (TypeError, ValueError):
+            decks = 6
         return {
-            "numDecks": int(settings.get("numDecks", 6) or 6),
+            "numDecks": max(1, min(8, decks)),
             "dealerHitsSoft17": bool(settings.get("dealerHitsSoft17", False)),
             "peekOnTen": bool(settings.get("peekOnTen", False)),
-            "countVisibility": settings.get("countVisibility", "always"),
+            "countVisibility": one_of("countVisibility", "always", "hover", "hidden"),
             "showStrategyHints": bool(settings.get("showStrategyHints", True)),
             "showBustProb": bool(settings.get("showBustProb", True)),
             "showWinProb": bool(settings.get("showWinProb", True)),
-            "dealSpeed": settings.get("dealSpeed", "normal"),
+            "dealSpeed": one_of("dealSpeed", "normal", "slow", "fast"),
             "audioEnabled": bool(settings.get("audioEnabled", False)),
-            "tableTheme": settings.get("tableTheme", "green"),
+            "tableTheme": one_of("tableTheme", "green", "blue"),
         }
 
     def log(self, message):
@@ -424,8 +434,10 @@ class Table:
             self.log("No active bets to deal.")
             return
 
+        opening = {p.name: p.balance for p in unique_players}
         if not self._collect_round_bets():
             return
+        self.opening_balances = opening
 
         self._flag_reshuffle_if_short(len(self.active_seat_numbers))
         if self.shoe.reshuffle_needed:
@@ -675,8 +687,9 @@ class Table:
             "peek_on_ten": self.settings.get("peekOnTen", False),
         }
 
-    def execute_action(self, username, action):
-        """Primary action handler. Validates username owns the active seat."""
+    def execute_action(self, username, action, grade=True):
+        """Primary action handler. Validates username owns the active seat.
+        `grade=False` is for moves the clock makes, not the player."""
         if self.game_state != "playing":
             return
         if self.current_seat_turn_idx >= len(self.active_seat_numbers):
@@ -697,7 +710,7 @@ class Table:
         if action not in self._legal_actions(current_seat, current_hand):
             return
 
-        mistake = self._grade_action(current_seat, current_hand, upcard, action)
+        mistake = self._grade_action(current_seat, current_hand, upcard, action) if grade else None
         if mistake:
             if not hasattr(current_hand, 'pending_mistakes'):
                 current_hand.pending_mistakes = []
@@ -926,14 +939,35 @@ class Table:
             "shoe": self.shoe.to_dict(),
             "insuranceResponses": dict(self.insurance_responses),
             "readyPlayers": list(self.ready_players),
+            "openingBalances": dict(self.opening_balances),
             "pendingMistakes": pending,
         }
         return snap
 
-    @classmethod
-    def public_view(cls, snapshot):
-        """A persisted snapshot with the server-only block removed."""
-        return {k: v for k, v in (snapshot or {}).items() if k != cls.PRIVATE_KEY}
+    HIDDEN_CARD = "?"
+
+    def view_for(self, name, state=None):
+        """to_json() as `name` may see it. The dealer's face-down card is
+        removed, along with its effect on the Hi-Lo count, and hints and
+        mistakes are the player's own. Every client gets this, never to_json()."""
+        view = dict(state or self.to_json())
+        if self.game_state in ("insurance", "playing") and len(self.dealer_hand.cards) >= 2:
+            up, hole = self.dealer_hand.cards[:2]
+            view["dealerHand"] = {"cards": [str(up), self.HIDDEN_CARD], "total": up.value()}
+            view["cardCounting"] = self._count_view(self.running_count - hi_lo(hole))
+        panel = view["learnerPanel"]
+        if panel and panel["activePlayer"] != name:
+            view["learnerPanel"] = None
+        view["roundMistakes"] = [m for m in self.round_mistakes if m.get("username") == name]
+        view["playerStats"] = {}
+        return view
+
+    def _count_view(self, running_count):
+        remaining = len(self.shoe.cards)
+        decks = max(0.5, round(remaining / 52, 1))
+        return {"runningCount": running_count,
+                "trueCount": round(running_count / decks, 1),
+                "remainingCards": remaining}
 
     @classmethod
     def from_snapshot(cls, snapshot):
@@ -974,6 +1008,8 @@ class Table:
                 table.ready_players.append(p["name"])
         if "readyPlayers" in private:
             table.ready_players = list(private["readyPlayers"])
+
+        table.opening_balances = dict(private.get("openingBalances", {}))
 
         pending = private.get("pendingMistakes", {})
         for seat_data in snapshot.get("seats", []):
@@ -1141,10 +1177,6 @@ class Table:
                                       for play, r in values.items()},
                         }
 
-        remaining_cards = len(self.shoe.cards)
-        remaining_decks = max(0.5, round(remaining_cards / 52, 1))
-        true_count = round(self.running_count / remaining_decks, 1)
-
         return {
             "gameState": self.game_state,
             "isPublic": self.is_public,
@@ -1162,11 +1194,7 @@ class Table:
             "activeSeatTurnIdx": self.current_seat_turn_idx,
             "activeSeatNumbers": self.active_seat_numbers,
             "learnerPanel": learner_panel,
-            "cardCounting": {
-                "runningCount": self.running_count,
-                "trueCount": true_count,
-                "remainingCards": remaining_cards
-            },
+            "cardCounting": self._count_view(self.running_count),
             "settings": self.settings,
             "dealerHand": {
                 "cards": [str(c) for c in self.dealer_hand.cards],
