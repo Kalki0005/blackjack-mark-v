@@ -16,7 +16,7 @@ export function PhaseControls({
           <span className="hud-text text-[10px] uppercase tracking-[0.2em] text-white/50 mr-1">
             Tap seats · {bets.selectedSeats.length} selected{!soloMode ? ` (max ${MAX_SEATS})` : ''}
           </span>
-          {[['main', 'Main', bets.main], ['pp', 'PP', bets.pp], ['t3', '21+3', bets.t3]].slice(0, variant.noTens ? 1 : 3).map(([id, label, val]) => (
+          {[['main', 'Main', bets.main], ['pp', 'PP', bets.pp], ['t3', '21+3', bets.t3]].slice(0, variant.sideBets ? 3 : 1).map(([id, label, val]) => (
             <button key={id} onClick={() => bets.setActiveTab(id)}
               className={`bet-tab ${bets.activeTab === id ? 'bet-tab--on' : ''}`}>
               {label} <b>${val}</b>

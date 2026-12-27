@@ -2154,6 +2154,147 @@ class TestSpanish21(unittest.TestCase):
             app._run_bots(t)
 
 
+# =====================================================================
+# British Pontoon (BRITISH_PONTOON.md)
+# =====================================================================
+
+class TestBritishPontoon(unittest.TestCase):
+
+    def play(self, player, dealer, rest, *actions, balance=100000):
+        card = lambda s: Card(s[:-1], s[-1])
+        t = make_table({"variant": "british"})
+        t.add_player("P", [1], 100, 50, 50, current_balance=balance)
+        seq = [player[0], dealer[0], player[1], dealer[1], *rest]
+        t.shoe.cards = [card(c) for c in seq] + Shoe(8, t.RANKS).cards
+        t.shoe.cut_card_position = -10 ** 9
+        t.deal_initial()
+        seat = t.seats[0]
+        for a in actions:
+            self.assertIn(a, t._legal_actions(seat, seat.hands[t.current_hand_idx]))
+            t.execute_action("P", a)
+        return t, seat, seat.player.balance - balance
+
+    def test_settings_are_fixed(self):
+        s = make_table({"variant": "british", "numDecks": 2}).settings
+        self.assertEqual((s["numDecks"], s["dealerHitsSoft17"]), (8, True))
+        self.assertEqual(len(make_table(s).shoe.cards), 416)
+
+    def test_nothing_about_the_dealer_leaks(self):
+        t, _, _ = self.play(("9♠", "5♥"), ("A♦", "8♣"), [])
+        self.assertEqual(t.game_state, "playing")         # no insurance: nobody sees the ace
+        view = t.view_for("P")
+        self.assertEqual(view["dealerHand"], {"cards": ["?", "?"], "total": 0})
+        self.assertEqual(view["cardCounting"]["runningCount"], 1)     # 9 and 5 only
+        shown = {k: v for k, v in view.items() if k != "seats"}
+        self.assertNotIn("A♦", json.dumps(shown, ensure_ascii=False))
+        self.assertNotIn("8♣", json.dumps(shown, ensure_ascii=False))
+        other, _, _ = self.play(("9♠", "5♥"), ("6♦", "6♣"), [])
+        self.assertEqual(other.view_for("P")["learnerPanel"], view["learnerPanel"])
+
+    def test_dealer_pontoon_ends_the_round_and_beats_a_pontoon(self):
+        t, _, net = self.play(("A♠", "K♥"), ("K♦", "A♣"), [])
+        self.assertEqual((t.game_state, net), ("game_over", -100))
+
+    def test_pontoon_pays_two_to_one(self):
+        _, seat, net = self.play(("A♠", "K♥"), ("K♦", "9♣"), [])
+        self.assertEqual((net, seat.hands[0].outcome), (200, "blackjack"))
+
+    def test_must_act_below_15(self):
+        t, seat, _ = self.play(("9♠", "5♥"), ("K♦", "9♣"), [])
+        self.assertEqual(t._legal_actions(seat, seat.hands[0]), {"hit", "double"})
+        self.assertEqual(t.default_action(), "hit")
+        t, seat, _ = self.play(("9♠", "6♥"), ("K♦", "9♣"), [])
+        self.assertIn("stand", t._legal_actions(seat, seat.hands[0]))
+
+    def test_dealer_wins_ties(self):
+        _, _, net = self.play(("K♠", "9♥"), ("K♦", "9♣"), [], "stand")
+        self.assertEqual(net, -100)
+        _, _, net = self.play(("K♠", "J♥"), ("K♦", "9♣"), [], "stand")
+        self.assertEqual(net, 100)
+
+    def test_five_card_trick(self):
+        cards = ["2♣", "3♦", "4♦"]
+        _, seat, net = self.play(("2♠", "3♥"), ("K♦", "J♣"), cards, *["hit"] * 3)
+        self.assertEqual((net, seat.hands[0].note), (200, "Five-card trick pays 2:1"))
+        _, _, net = self.play(("2♠", "3♥"), ("K♦", "J♣"), cards, "hit", "hit", "double")
+        self.assertEqual(net, 400)
+
+    def test_dealer_five_card_trick_beats_everything_left(self):
+        # Dealer 2-2-2-3-4 = 13 stops at five cards.
+        _, _, net = self.play(("K♠", "J♥"), ("2♦", "2♣"), ["2♥", "3♦", "4♣"], "stand")
+        self.assertEqual(net, -100)
+        t, _, net = self.play(("A♠", "K♥"), ("2♦", "2♣"), ["2♥", "3♦", "4♣"])
+        self.assertEqual((net, len(t.dealer_hand.cards)), (200, 2))
+
+    def test_buy_once_then_twist(self):
+        t, seat, net = self.play(("6♠", "5♥"), ("K♦", "9♣"), ["2♣", "7♣"], "double")
+        self.assertEqual(t._legal_actions(seat, seat.hands[0]), {"hit"})      # 13
+        t.execute_action("P", "hit")                                          # 20
+        self.assertEqual(t._legal_actions(seat, seat.hands[0]), {"hit", "stand"})
+        t.execute_action("P", "stand")
+        self.assertEqual(seat.player.balance, 100200)
+
+    def test_soft_21_may_draw_but_hard_21_is_done(self):
+        t, seat, _ = self.play(("A♠", "5♥"), ("K♦", "9♣"), ["5♣"], "hit")
+        self.assertEqual(seat.hands[0].total(), 21)
+        self.assertEqual(t._legal_actions(seat, seat.hands[0]), {"hit", "stand", "double"})
+        t, _, net = self.play(("K♠", "5♥"), ("K♦", "9♣"), ["6♣"], "hit")
+        self.assertEqual((t.game_state, net), ("game_over", 100))
+
+    def test_split_to_three_and_split_pontoon(self):
+        t, seat, _ = self.play(("A♠", "A♥"), ("K♦", "9♣"), ["A♣", "K♥", "A♦", "5♣"], "split", "split")
+        self.assertEqual(len(seat.hands), 3)
+        self.assertNotIn("split", t._legal_actions(seat, seat.hands[t.current_hand_idx]))
+        t, seat, _ = self.play(("A♠", "A♥"), ("K♦", "9♣"), ["Q♣", "K♥"], "split")
+        self.assertEqual((t.game_state, seat.player.balance), ("game_over", 100400))
+
+    def test_review_does_not_name_a_dealer_card(self):
+        t, _, _ = self.play(("K♠", "J♥"), ("K♦", "9♣"), ["9♣"], "hit")
+        m = t.round_mistakes[0]
+        self.assertEqual((m["recommended_action"], m["dealer_upcard"], m["variant"]), ("STAND", None, "british"))
+
+    def test_snapshot_round_trip(self):
+        t, _, _ = self.play(("6♠", "5♥"), ("K♦", "9♣"), ["2♣", "7♣"], "double")
+        r = restore_table(json.loads(json.dumps(t.to_snapshot())))
+        self.assertEqual(r.to_snapshot(), t.to_snapshot())
+        self.assertEqual(r._legal_actions(r.seats[0], r.seats[0].hands[0]), {"hit"})
+
+    def test_solver_matches_the_published_strategy(self):
+        # Arnold Snyder, "How to Play Pontoon": plays with 2, 3 and 4 cards.
+        from british_pontoon import CHART
+        hard = {20: "S S S", 18: "S S S", 17: "S S H", 16: "S S D", 15: "S S D", 14: "H H D",
+                12: "H H D", 11: "D D D", 10: "D D D", 9: "H D D", 8: "H H D", 7: "H H -"}
+        soft = {20: "S D D", 19: "S D D", 18: "H H D", 17: "H H D", 14: "H H D"}
+        self.assertEqual({t: CHART["hard"][str(t)] for t in hard}, hard)
+        self.assertEqual({t: CHART["soft"][str(t)] for t in soft}, soft)
+        self.assertEqual([r for r, p in CHART["pairs"].items() if p == "P"], ["A", "8"])
+
+    def test_stored_chart_matches_the_solver(self):
+        import british_solver
+        import build_charts
+        with open(build_charts.BRITISH_PATH, encoding="utf-8") as f:
+            stored = json.load(f)
+        self.assertEqual(stored, british_solver.chart())
+        with open(build_charts.JS_PATH, encoding="utf-8") as f:
+            self.assertIn(f"export const BRITISH_CHART = {json.dumps(stored, indent=1)}\n", f.read())
+
+    def test_money_invariant_over_many_rounds(self):
+        from sim import run_sim
+        result = run_sim(rounds=5000, seed=5, settings={"variant": "british"})
+        self.assertTrue(result["invariant_ok"], result)
+
+    def test_bots_play(self):
+        app = _import_app()
+        t = make_table({"variant": "british"})
+        app._seed_bots(t, 3)
+        for _ in range(30):
+            t.deal_initial()
+            app._run_bots(t)
+            self.assertEqual(t.game_state, "game_over")
+            t.reset_round()
+            app._run_bots(t)
+
+
 class TestNoTensCharts(unittest.TestCase):
 
     def test_stored_charts_match_the_solver(self):

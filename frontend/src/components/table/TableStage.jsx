@@ -4,7 +4,7 @@ import { CardRow } from '../casino/PlayingCard'
 import { SeatSpot } from '../casino/SeatSpot'
 import { Table2D, SEAT_ANCHORS, DEALER_CARD_ANCHOR, SHOE_ANCHOR } from '../casino/Table2D'
 import { sumChips } from '../../hooks/useBets'
-import { seatStake } from '../../lib/tableView'
+import { HIDDEN_CARD, seatStake } from '../../lib/tableView'
 
 /** The felt, the seats with their cards and chips, and the dealer's hand. */
 export function TableStage({ view, theme, shoeSize, username, bets, queued, dealStep, onToggleSeat, onQuickAction }) {
@@ -91,7 +91,7 @@ export function TableStage({ view, theme, shoeSize, username, bets, queued, deal
                 isDealer dealt={dealerDealt} dealCount={activeSeatNumbers.length} dealStep={dealStep} />
               <div className="dealer-total-badge">
                 {hideDealer ? (
-                  <span className="text-white/70">{dealer.cards[0]}</span>
+                  <span className="text-white/70">{dealer.cards[0] === HIDDEN_CARD ? 'Hidden' : dealer.cards[0]}</span>
                 ) : (
                   <span className={dealer.total > 21 ? 'text-red-400' : 'text-white'}>
                     {dealer.total > 21 ? `Bust ${dealer.total}` : dealer.total}

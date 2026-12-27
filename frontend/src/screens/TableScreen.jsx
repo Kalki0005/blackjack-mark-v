@@ -22,14 +22,14 @@ export function TableScreen({
   const { tableState, soloMode, roomCode, send } = room
   const view = tableView(tableState, profile)
   const { gameState, isMyTurn, activeHand, learner, myBalance, variant } = view
-  const sideBets = !variant.noTens
+  const sideBets = !!variant.sideBets
 
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [chipPickerOpen, setChipPickerOpen] = useState(false)
   const [cutOpen, setCutOpen] = useState(false)
   const { toast, showToast, copyText } = useToast()
 
-  // The games without 10s have no side bets, so chips can only go on the main bet.
+  // Only the classic game has side bets, so chips can only go on the main bet.
   const { setActiveTab } = bets
   useEffect(() => { if (!sideBets) setActiveTab('main') }, [sideBets, setActiveTab])
   const pp = sideBets ? bets.pp : 0
@@ -111,7 +111,7 @@ export function TableScreen({
       {view.result && <ResultPopup result={view.result} delayMs={dealerRevealMs(view.dealer, view.dealerDealt)} />}
 
       {gameState === 'playing' && isMyTurn && (
-        <DecisionDock tableState={tableState} activeHand={activeHand} playEv={playEv} onAction={submitAction} />
+        <DecisionDock variant={variant} tableState={tableState} activeHand={activeHand} playEv={playEv} onAction={submitAction} />
       )}
 
       <TopBar title={`Salon Privé ${variant.name}`} roomCode={soloMode ? null : roomCode} gameMode={gameMode} setGameMode={setGameMode}
@@ -133,7 +133,7 @@ export function TableScreen({
         onNextHand={() => send('clear_round')} />
 
       {learning && (
-        <LearnerPanel settings={settings} counting={view.counting} learner={learner} logs={view.logs} />
+        <LearnerPanel variant={variant} settings={settings} counting={view.counting} learner={learner} logs={view.logs} />
       )}
     </div>
   )
